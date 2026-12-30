@@ -211,6 +211,7 @@ async function boot() {
   await pl.restore();
   await acc.start();
   if (login) await afterLogin(login);
+  await lib.rereadSuspicious().catch(() => {});
 }
 
 async function afterLogin({ type, auth, scope }) {

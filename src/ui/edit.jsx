@@ -1,5 +1,5 @@
 import { useState } from 'preact/hooks';
-import { Image as ImageIcon, RotateCcw, Search } from 'lucide-preact';
+import { Image as ImageIcon, RefreshCw, RotateCcw, Search } from 'lucide-preact';
 import * as lib from '../lib/library.js';
 import * as dz from '../lib/deezer.js';
 import { cleanTitle, mainArtist, pairAlbum } from '../lib/match.js';
@@ -185,6 +185,13 @@ function SongEditor({ t }) {
       />
     );
   const c = { ...changed(v, was), ...cover };
+  const reread = async () => {
+    const n = await lib.rereadTags([t], t.title);
+    const now = lib.tracks.value.get(t.id);
+    if (now?.unread) throw new Error('No se pudo leer el archivo. Revisa que su fuente esté conectada.');
+    closeSheet();
+    lib.say(n ? 'Se actualizaron las etiquetas del archivo.' : 'El archivo no trae más etiquetas que las que ya ves.');
+  };
   const save = async () => {
     const before = route.value;
     const key = lib.albumKey(t);
@@ -210,6 +217,11 @@ function SongEditor({ t }) {
         {saving ? 'Guardando…' : 'Guardar'}
       </button>
       <p class="note small">{NOTE}</p>
+      {lib.sourceOf(t)?.type !== 'subsonic' && (
+        <button type="button" class="item" disabled={saving} onClick={() => (setSaving(true), attempt(reread()).then(() => setSaving(false)))}>
+          <RefreshCw size={20} /> {saving ? 'Leyendo…' : 'Volver a leer el archivo'}
+        </button>
+      )}
       {t.edits && (
         <button
           type="button"

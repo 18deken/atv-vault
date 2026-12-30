@@ -112,8 +112,19 @@ const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export async function api(source, save, url, init = {}) {
   for (let attempt = 0; ; attempt++) {
     const token = await accessToken(source, save);
-    const r = await fetch(url, { ...init, headers: { ...init.headers, Authorization: `Bearer ${token}` } });
+    let r;
+    try {
+      r = await fetch(url, { ...init, headers: { ...init.headers, Authorization: `Bearer ${token}` } });
+    } catch (e) {
+      if (attempt < 2 && navigator.onLine) {
+        await wait(800 * (attempt + 1));
+        continue;
+      }
+      throw new Error('No hay conexión con la nube.');
+    }
     if (r.ok) return r;
+    // Google frena las ráfagas con un 403, no con un 429.
+    const slow = r.status === 403 && /rateLimitExceeded/i.test(await r.clone().text());
     if (r.status === 401) {
       if (attempt === 0 && source.auth.refresh) {
         source.auth.expires = 0;
@@ -121,8 +132,8 @@ export async function api(source, save, url, init = {}) {
       }
       throw new AuthError('La sesión caducó');
     }
-    if ((r.status === 429 || r.status >= 500) && attempt < 4) {
-      await wait((Number(r.headers.get('Retry-After')) || 2 ** attempt) * 1000);
+    if ((slow || r.status === 429 || r.status >= 500) && attempt < 5) {
+      await wait((Number(r.headers.get('Retry-After')) || 2 ** attempt * (1 + Math.random() / 2)) * 1000);
       continue;
     }
     if (r.status === 404 || r.status === 409) throw new Error('El archivo o la carpeta ya no está en la nube.');

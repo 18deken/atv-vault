@@ -1,7 +1,7 @@
 import { signal, computed, batch } from '@preact/signals';
 import * as db from './db.js';
-import { readTags, saveArt, saveLyrics } from './tags.js';
-import { readHead } from './head.js';
+import { fromName, readTags, saveArt, saveLyrics, suspicious } from './tags.js';
+import { remoteFile } from './head.js';
 import { extOf, mimeOf } from './names.js';
 import * as local from '../sources/local.js';
 import { CLOUDS } from '../sources/cloud.js';
@@ -249,36 +249,27 @@ export async function rescan(s, { ask = true } = {}) {
   }
 }
 
-const head = (s, e) =>
-  readHead(
-    async (a, b) => {
-      const r = await cloudOf(s).read(s, saveSource, e, [a, b]);
-      if (r.status !== 206 && b - a < e.size) {
-        r.body?.cancel();
-        throw new Error('Sin lectura parcial');
-      }
-      return new Uint8Array(await r.arrayBuffer());
-    },
-    e.size,
-    extOf(e.path),
-  );
+const remote = (s, e) =>
+  remoteFile(async (a, b) => {
+    const r = await cloudOf(s).read(s, saveSource, e, [a, b]);
+    if (r.status !== 206 && b - a < e.size) {
+      r.body?.cancel();
+      throw new Error('Sin lectura parcial');
+    }
+    return new Uint8Array(await r.arrayBuffer());
+  }, e.size);
 
 async function indexOne(s, e, old) {
   const id = old?.id || crypto.randomUUID();
   const base = { id, sourceId: s.id, path: e.path, size: e.size, mtime: e.mtime, addedAt: old?.addedAt || Date.now(), remoteId: e.remoteId };
   if (e.meta) return withEdits({ ...base, artId: '', ...e.meta }, old);
-  let src;
-  if (e.handle) src = await e.handle.getFile();
-  else if (e.file) src = e.file;
-  else {
-    try {
-      src = await head(s, e);
-    } catch (err) {
-      if (err instanceof AuthError) throw err;
-      src = new Uint8Array(0);
-    }
+  let tags;
+  try {
+    tags = await readTags(e.handle ? await e.handle.getFile() : e.file || remote(s, e), { id, path: e.path });
+  } catch (err) {
+    if (err instanceof AuthError) throw err;
+    tags = fromName(e.path);
   }
-  const tags = await readTags(src, { id, path: e.path, size: e.size });
   const asFile = (x) => (x.getFile ? x.getFile() : x);
   if (!tags.artId && e.cover) tags.artId = await saveArt(await asFile(e.cover));
   if (e.lrc) await saveLyrics(id, await (await asFile(e.lrc)).text());
@@ -300,13 +291,15 @@ async function index(s, entries, { keepMissing = false } = {}) {
     const key = e.remoteId || e.path;
     present.add(key);
     const old = known.get(key);
-    if (!old || old.size !== e.size || old.mtime !== e.mtime || old.path !== e.path || e.meta) todo.push([e, old]);
+    if (!old || old.size !== e.size || old.mtime !== e.mtime || old.path !== e.path || e.meta || suspicious(old)) todo.push([e, old]);
   }
   if (!keepMissing) await forget([...known].filter(([k]) => !present.has(k)).map(([, t]) => t.id));
 
   scan.value = { name: s.name, done: 0, total: todo.length };
   let done = 0;
   let failed = 0;
+  let unread = 0;
+  const moved = [];
   let fatal = null;
   let pending = [];
   const flush = async () => {
@@ -327,6 +320,8 @@ async function index(s, entries, { keepMissing = false } = {}) {
         try {
           const row = await indexOne(s, e, old);
           pending.push(row);
+          if (row.unread) unread++;
+          if (old) moved.push([old, row]);
           // La versión guardada de una canción que cambió en la nube ya no sirve.
           if (old && !e.file && old.mtime !== e.mtime && offline.value.has(old.id)) await dropOffline([old.id]);
         } catch (err) {
@@ -343,6 +338,7 @@ async function index(s, entries, { keepMissing = false } = {}) {
     }),
   );
   await flush();
+  rekey(moved);
   await relink();
   if (!running.size) scan.value = null;
   s.scannedAt = Date.now();
@@ -351,10 +347,103 @@ async function index(s, entries, { keepMissing = false } = {}) {
   await saveSource(s);
   if (fatal?.name === 'QuotaExceededError') throw new Error('No queda espacio en este dispositivo. Se guardaron las canciones que cupieron.');
   if (fatal) throw fatal;
-  if (failed) say(failed === 1 ? 'No se pudo leer 1 archivo.' : `No se pudieron leer ${failed} archivos.`);
+  if (unread) say(`No se pudieron leer las etiquetas de ${count(unread, 'canción', 'canciones')}. Toca Actualizar para reintentar.`);
+  else if (failed) say(failed === 1 ? 'No se pudo leer 1 archivo.' : `No se pudieron leer ${failed} archivos.`);
   else say(todo.length ? `${s.name}: ${count(todo.length, 'canción lista', 'canciones listas')}.` : `${s.name} ya está al día.`);
 }
 export const count = (n, one, many) => `${n.toLocaleString('es')} ${n === 1 ? one : many}`;
+
+// Lee de nuevo los archivos de canciones que ya están en la biblioteca. Devuelve cuántas mejoraron.
+export async function rereadTags(list, name = 'tu música') {
+  let done = 0;
+  let better = 0;
+  let next = 0;
+  let stop = null;
+  const rows = [];
+  const flush = async () => {
+    const b = rows.splice(0);
+    if (!b.length) return;
+    await putTracks(b.map(([, row]) => row));
+    rekey(b);
+  };
+  const show = () => (scan.value = { name, done, total: list.length });
+  show();
+  try {
+    await Promise.all(
+      Array.from({ length: 3 }, async () => {
+        while (next < list.length && !stop) {
+          const { id } = list[next++];
+          const t = tracks.value.get(id);
+          const s = t && sourceOf(t);
+          try {
+            const have = s && offline.value.has(id) ? (await db.get('blobs', id))?.blob : null;
+            const src = have || (s?.type === 'folder' ? await local.openHandle(s.handle, t.path) : s && cloudOf(s) ? remote(s, t) : null);
+            if (src) {
+              const tags = await readTags(src, { id, path: t.path });
+              const now = tracks.value.get(id);
+              const was = { ...now, ...now?.orig };
+              if (now) {
+                const { orig, edits, unread, ...base } = now;
+                const row = withEdits({ ...base, ...tags, duration: tags.duration || now.duration, artId: tags.artId || was.artId || '' }, now);
+                rows.push([now, row]);
+                if (['title', 'artist', 'album', 'artId', 'year'].some((f) => tags[f] && tags[f] !== was[f])) better++;
+              }
+            }
+          } catch (e) {
+            if (e instanceof AuthError) stop = e;
+          }
+          done++;
+          if (done % 10 === 0) {
+            show();
+            await flush();
+          }
+        }
+      }),
+    );
+    await flush();
+    await relink();
+  } finally {
+    if (!running.size) scan.value = null;
+  }
+  if (stop) throw stop;
+  return better;
+}
+// Repasa en segundo plano las que un lector anterior dejó sin etiquetas y cuya fuente está disponible.
+export async function rereadSuspicious() {
+  if (scan.value) return;
+  const usable = new Set(
+    sources.value
+      .filter(
+        (s) =>
+          s.type === 'copy' ||
+          (s.type === 'folder' && !s.locked) ||
+          (cloudOf(s) && !s.expired && (s.auth?.refresh || s.auth?.expires > Date.now() + 60_000)),
+      )
+      .map((s) => s.id),
+  );
+  const list = [...tracks.value.values()].filter((t) => usable.has(t.sourceId) && suspicious(t));
+  if (!list.length) return;
+  const n = await rereadTags(list);
+  if (n) say(`Se encontraron las etiquetas de ${count(n, 'canción', 'canciones')}.`);
+}
+// Las canciones locales se reconocen por sus etiquetas: si estas cambian, favoritas y ediciones siguen a la canción.
+function rekey(pairs) {
+  const logs = [{ ...favLog.value }, { ...editLog.value }];
+  let changed = false;
+  for (const [old, row] of pairs) {
+    const a = refHere(old);
+    const b = refHere(row);
+    if (a.k === b.k) continue;
+    for (const log of logs)
+      if (log[a.k] && !log[b.k]) {
+        log[b.k] = { ...log[a.k], r: b };
+        changed = true;
+      }
+  }
+  if (!changed) return;
+  setFavLog(logs[0]);
+  setEditLog(logs[1]);
+}
 
 async function forget(ids) {
   if (!ids.length) return;

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { fromLyricsfile, parseLrc, withIntro } from '../src/lib/lrc.js';
-import { readHead } from '../src/lib/head.js';
+import { remoteFile } from '../src/lib/head.js';
 import { guess, isAudio } from '../src/lib/names.js';
 import { md5 } from '../src/sources/subsonic.js';
 
@@ -30,36 +30,20 @@ test('deduce nombres desde la ruta', () => {
   assert.equal(guess('Música/99 Luces.mp3').title, 'Luces');
   assert.equal(isAudio('._x.mp3'), false);
 });
-test('lee solo el inicio y el índice final de un m4a', async () => {
-  const box = (t, n) => {
-    const b = new Uint8Array(n);
-    new DataView(b.buffer).setUint32(0, n);
-    b.set(
-      [...t].map((c) => c.charCodeAt(0)),
-      4,
-    );
-    return b;
-  };
-  const file = Buffer.concat([box('ftyp', 32), box('mdat', 900_000), box('moov', 5000)]);
-  let read = 0;
-  const out = await readHead(
-    async (a, b) => {
-      read += b - a;
-      return new Uint8Array(file.subarray(a, b));
-    },
-    file.length,
-    'm4a',
-  );
-  assert.equal(out.length, 5032);
-  assert.ok(read < 75_000);
+test('el lector remoto no repite descargas y une bloques', async () => {
+  const data = Uint8Array.from({ length: 300_000 }, (_, i) => i % 251);
+  const asked = [];
+  const f = remoteFile(async (a, b) => (asked.push([a, b]), data.slice(a, b)), data.length);
+  assert.deepEqual(await f.read(10, 20), data.slice(10, 20));
+  assert.deepEqual(await f.read(60_000, 200_000), data.slice(60_000, 200_000));
+  assert.deepEqual(await f.read(299_990, 300_000), data.slice(299_990));
+  assert.deepEqual(await f.read(0, 300_000), data);
+  assert.deepEqual(asked, [
+    [0, 65536],
+    [65536, 262144],
+    [262144, 300_000],
+  ]);
 });
-test('amplía la lectura cuando las etiquetas ID3 son grandes', async () => {
-  const file = new Uint8Array(500_000);
-  file.set([73, 68, 51, 3, 0, 0, 0, 12, 0, 0]); // 196 608 bytes de etiquetas
-  const out = await readHead(async (a, b) => file.slice(a, b), file.length, 'mp3');
-  assert.equal(out.length, 196_608 + 10 + 16_384);
-});
-
 test('LRC ampliado con tiempos por palabra', () => {
   const r = parseLrc('[00:10.00]<00:10.00>uno <00:10.50>dos');
   assert.deepEqual(r.lines, [
