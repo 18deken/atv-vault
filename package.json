@@ -1,0 +1,26 @@
+{
+  "name": "atv-vault",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Reproductor web de tu música local y en la nube",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@fontsource-variable/figtree": "^6.0.0",
+    "@fontsource-variable/outfit": "^6.0.0",
+    "@preact/signals": "^2.12.0",
+    "lucide-preact": "^1.97.0",
+    "music-metadata": "^13.11.0",
+    "preact": "^11.3.0"
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "^2.10.6",
+    "prettier": "^3.10.3",
+    "vite": "^8.4.6"
+  }
+}

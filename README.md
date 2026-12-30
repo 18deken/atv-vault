@@ -1,0 +1,63 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="public/logo-dark.svg">
+    <img src="public/logo-light.svg" alt="ATV Vault" width="340">
+  </picture>
+</p>
+
+Reproductor web de tu propia música. Lee las carpetas que elijas de tu dispositivo y de tu nube, y se instala como app en el teléfono o la computadora. No tiene servidor: la biblioteca, las sesiones y las descargas se quedan en tu navegador.
+
+## Fuentes
+
+| Fuente | Cómo funciona |
+| --- | --- |
+| Carpeta local en Chrome y Edge | Se lee en su sitio, sin copiar nada. El navegador puede volver a pedir permiso al abrir la app. |
+| Carpeta local en Safari (iPhone, iPad, Mac) y Firefox | Estos navegadores no dejan recordar carpetas, así que se guarda una copia en la app. |
+| Google Drive, Dropbox y OneDrive | Eliges las carpetas. Requiere un ID de cliente (ver abajo). |
+| Navidrome y servidores Subsonic | Dirección, usuario y contraseña. El servidor debe usar `https` y permitir CORS. |
+
+## Funciones
+
+- Biblioteca por artistas, álbumes, canciones, favoritas y playlists, con búsqueda que ignora acentos.
+- Etiquetas y portadas de MP3, M4A, FLAC, OGG, Opus y WAV. El formato que suena depende del navegador.
+- Letras incrustadas o en archivos `.lrc` junto a la canción, sincronizadas.
+- Cola editable, mezcla, repetición y temporizador.
+- Controles en la pantalla de bloqueo.
+- Canciones de la nube disponibles sin conexión.
+- Tema claro y oscuro.
+
+## Desarrollo
+
+Requiere Node 22 o posterior.
+
+```bash
+npm install
+npm run dev
+npm test
+npm run build   # genera dist/
+```
+
+`dist/` es un sitio estático: sirve en cualquier alojamiento con `https`.
+
+## Conectar las nubes
+
+Cada nube pide registrar la app una vez. Copia el ID de cliente en `src/config.js`, o pégalo en la app al conectar (queda solo en ese navegador). Es un dato público. **Nunca subas un secreto de cliente.**
+
+La URI de redirección es la dirección exacta de la app, con la barra final, por ejemplo `https://vault.atvapp.cc/`.
+
+- **Google Drive:** en Google Cloud Console activa la API de Google Drive y crea un ID de cliente OAuth de tipo *Aplicación web*. El permiso `drive.readonly` es restringido: mientras la app esté en modo de prueba solo entran las cuentas que agregues como usuarios de prueba. La sesión dura una hora y después hay que volver a conectar; lo ya descargado sigue sonando.
+- **Dropbox:** crea una app en Dropbox App Console con los permisos `files.metadata.read` y `files.content.read`.
+- **OneDrive:** registra una aplicación en Microsoft Entra que admita cuentas personales, con la URI en la plataforma *Aplicación de página única (SPA)*.
+
+## Publicación
+
+Cada cambio en `main` ejecuta las pruebas y publica en GitHub Pages con `.github/workflows/deploy.yml`.
+
+## Estructura
+
+```
+src/lib      almacenamiento, etiquetas, biblioteca y motor de audio
+src/sources  carpetas locales, nubes, Subsonic e inicio de sesión
+src/ui       pantallas y componentes
+public       iconos, manifiesto y service worker
+```
