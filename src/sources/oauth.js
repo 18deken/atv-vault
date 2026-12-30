@@ -9,6 +9,11 @@ const PROVIDERS = {
     authorize: 'https://accounts.google.com/o/oauth2/v2/auth',
     params: { response_type: 'token', scope: 'https://www.googleapis.com/auth/drive.readonly', include_granted_scopes: 'true' },
   },
+  // La cuenta de respaldo solo pide la carpeta oculta de esta app en Drive, no tus archivos.
+  account: {
+    authorize: 'https://accounts.google.com/o/oauth2/v2/auth',
+    params: { response_type: 'token', scope: 'https://www.googleapis.com/auth/drive.appdata', include_granted_scopes: 'true' },
+  },
   dropbox: {
     authorize: 'https://www.dropbox.com/oauth2/authorize',
     token: 'https://api.dropboxapi.com/oauth2/token',
@@ -22,8 +27,9 @@ const PROVIDERS = {
 };
 
 export const redirectUri = () => location.origin + location.pathname;
-export const clientId = (type) => CLIENT_IDS[type] || localStorage.getItem(`vault-client-${type}`) || '';
-export const setClientId = (type, id) => localStorage.setItem(`vault-client-${type}`, id.trim());
+const idName = (type) => (type === 'account' ? 'drive' : type);
+export const clientId = (type) => CLIENT_IDS[idName(type)] || localStorage.getItem(`vault-client-${idName(type)}`) || '';
+export const setClientId = (type, id) => localStorage.setItem(`vault-client-${idName(type)}`, id.trim());
 
 const b64 = (bytes) =>
   btoa(String.fromCharCode(...bytes))
@@ -32,11 +38,12 @@ const b64 = (bytes) =>
     .replace(/=+$/, '');
 const random = () => b64(crypto.getRandomValues(new Uint8Array(32)));
 
-export async function startLogin(type, hint) {
+export async function startLogin(type, hint, extraScope = '') {
   const p = PROVIDERS[type];
   const state = random();
   const verifier = random();
   const q = new URLSearchParams({ client_id: clientId(type), redirect_uri: redirectUri(), state, ...p.params });
+  if (extraScope) q.set('scope', `${p.params.scope} ${extraScope}`);
   if (p.token) {
     q.set('code_challenge', b64(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier)))));
     q.set('code_challenge_method', 'S256');
@@ -74,9 +81,9 @@ export async function finishLogin() {
       got.get('error') === 'access_denied' ? 'No diste permiso, así que la nube no se conectó.' : `La nube respondió: ${got.get('error')}`,
     );
   const { type, verifier } = saved;
-  if (got.has('access_token')) return { type, auth: toAuth(Object.fromEntries(got)) };
+  if (got.has('access_token')) return { type, auth: toAuth(Object.fromEntries(got)), scope: got.get('scope') || '' };
   const t = await tokenCall(type, { grant_type: 'authorization_code', code: got.get('code'), redirect_uri: redirectUri(), code_verifier: verifier });
-  return { type, auth: toAuth(t) };
+  return { type, auth: toAuth(t), scope: t.scope || '' };
 }
 
 const refreshing = new Map();

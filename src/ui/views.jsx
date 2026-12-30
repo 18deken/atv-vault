@@ -371,6 +371,12 @@ export function Playlist() {
           </>
         }
       />
+      {p.pending?.length > 0 && (
+        <p class="note">
+          {lib.count(p.pending.length, 'canción de esta playlist no está', 'canciones de esta playlist no están')} en este dispositivo. Aparecerán al
+          conectar o importar su música.
+        </p>
+      )}
       {list.length ? (
         <SongList list={list} playlist={p} />
       ) : (

@@ -93,3 +93,21 @@ test('Lyricsfile con tiempos por palabra', () => {
   assert.deepEqual(r.lines[1], { t: 3, text: 'tres' });
   assert.equal(fromLyricsfile({ lines: [{ text: 'x', start_ms: 0 }] }), null);
 });
+
+import { merge, stable } from '../src/lib/merge.js';
+test('combinar respaldos: gana lo más reciente y no resucita lo borrado', () => {
+  const a = {
+    playlists: { x: { name: 'vieja', at: 1 }, y: { name: 'solo a', at: 5 }, z: { deleted: true, at: 9 } },
+    favs: { k: { on: true, at: 1 } },
+    history: { h: { at: 3 } },
+  };
+  const b = { playlists: { x: { name: 'nueva', at: 2 }, z: { name: 'z', at: 4 } }, favs: { k: { on: false, at: 2 } }, history: { h: { at: 7 } } };
+  const m = merge(a, b);
+  assert.equal(m.playlists.x.name, 'nueva');
+  assert.equal(m.playlists.y.name, 'solo a');
+  assert.equal(m.playlists.z.deleted, true);
+  assert.equal(m.favs.k.on, false);
+  assert.equal(m.history.h.at, 7);
+  assert.equal(stable(m), stable(merge(b, a)));
+  assert.equal(stable(m), stable(merge(m, a)));
+});

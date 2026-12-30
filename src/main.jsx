@@ -6,6 +6,7 @@ import '@fontsource-variable/figtree';
 import './style.css';
 import * as lib from './lib/library.js';
 import * as pl from './lib/player.js';
+import * as acc from './lib/account.js';
 import { finishLogin } from './sources/oauth.js';
 import { Logo, attempt, href, route } from './ui/parts.jsx';
 import * as V from './ui/views.jsx';
@@ -196,11 +197,31 @@ async function boot() {
   }
   await lib.load();
   await pl.restore();
-  if (login) {
-    location.hash = '#/fuentes';
-    const s = await attempt(lib.connectCloud(login.type, login.auth));
-    if (s) s.folders.length ? lib.say(`${s.name} está conectado.`) : chooseFolders(s);
+  await acc.start();
+  if (login) await afterLogin(login);
+}
+
+async function afterLogin({ type, auth, scope }) {
+  location.hash = '#/fuentes';
+  const has = (x) => !scope || scope.split(' ').includes(x);
+  if (type === 'account') {
+    if (!has(acc.APPDATA)) return lib.say('Faltó el permiso para guardar el respaldo. Entra de nuevo y márcalo.');
+    const a = await attempt(acc.signIn(auth).then((x) => (lib.say('Tu respaldo está al día.'), x)));
+    // Si la misma sesión también sirve para la música de Drive, se reconecta de una vez.
+    const s = acc.account.value && has(acc.DRIVE_READ) && lib.sources.value.find((x) => x.type === 'drive' && x.accountId === acc.account.value.id);
+    if (s) await reconnected(await attempt(lib.connectCloud('drive', auth)));
+    return a;
   }
+  if (type === 'drive' && !has(acc.DRIVE_READ)) return lib.say('Faltó el permiso para ver tus archivos. Conecta de nuevo y márcalo.');
+  const s = await attempt(lib.connectCloud(type, auth));
+  if (s) await reconnected(s);
+  if (s && type === 'drive' && has(acc.APPDATA) && acc.account.value?.id === s.accountId) await acc.signIn(auth).catch(() => {});
+}
+async function reconnected(s) {
+  if (!s) return;
+  if (!s.folders.length) return chooseFolders(s);
+  if (s.restored) await attempt(lib.rescan(s));
+  else lib.say(`${s.name} está conectado.`);
 }
 
 render(<App />, document.getElementById('app'));

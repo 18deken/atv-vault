@@ -1,10 +1,14 @@
 import { signal, computed, effect, batch } from '@preact/signals';
 import * as db from './db.js';
-import { tracks, openTrack, artUrl, markPlayed, say, updateDuration, isCloud } from './library.js';
+import { tracks, openTrack, artUrl, markPlayed, say, updateDuration, isCloud, albumKey } from './library.js';
 
 // Un <audio> normal, sin Web Audio, para que siga sonando con la pantalla del iPhone bloqueada.
-const audio = new Audio();
-audio.preload = 'auto';
+// Hay dos: mientras uno suena, el otro prepara la canción siguiente para enlazarla sin corte.
+const players = [new Audio(), new Audio()];
+for (const p of players) p.preload = 'auto';
+let audio = players[0];
+const ready = { el: players[1], id: null, url: '', busy: null };
+let fade = null;
 
 export const queue = signal([]);
 export const index = signal(-1);
@@ -18,6 +22,13 @@ export const volume = signal(Number(localStorage.getItem('vault-volume') ?? 1));
 export const sleepAt = signal(null); // marca de tiempo, 'track' o null
 export const current = computed(() => tracks.value.get(queue.value[index.value]) || null);
 export const canSetVolume = !/iPhone|iPad|iPod/.test(navigator.userAgent) && !(navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+
+// Segundos de mezcla entre canciones. El iPhone no deja cambiar el volumen desde una web, así que ahí no se usa.
+export const crossfade = signal(Number(localStorage.getItem('vault-crossfade') ?? 5));
+export function setCrossfade(v) {
+  crossfade.value = v;
+  localStorage.setItem('vault-crossfade', v);
+}
 
 let original = [];
 let loadedId = null;
@@ -41,6 +52,8 @@ function unlock() {
 async function start(play = true, ask = false) {
   const t = current.value;
   const mine = ++token;
+  endFade();
+  dropReady();
   if (!t) return stop();
   if (play) loading.value = true;
   time.value = resumeAt;
@@ -78,11 +91,103 @@ function fail(t, message) {
 
 function stop() {
   token++;
+  endFade();
+  dropReady();
   audio.pause();
   audio.removeAttribute('src');
   loadedId = null;
   loading.value = playing.value = false;
   time.value = duration.value = 0;
+}
+
+// ---------- Enlace entre canciones ----------
+function release(el, url) {
+  el.pause();
+  el.removeAttribute('src');
+  el.load();
+  if (url) URL.revokeObjectURL(url);
+}
+function dropReady() {
+  if (ready.id) release(ready.el, ready.url);
+  ready.id = ready.busy = null;
+  ready.url = '';
+}
+function endFade() {
+  if (!fade) return;
+  clearInterval(fade.timer);
+  release(fade.el, fade.url);
+  fade = null;
+  audio.volume = volume.value;
+}
+function nextIndex() {
+  if (repeat.value === 'one' || sleepAt.value === 'track') return -1;
+  if (index.value < queue.value.length - 1) return index.value + 1;
+  return repeat.value === 'all' && queue.value.length > 1 ? 0 : -1;
+}
+// Las canciones seguidas de un mismo álbum se enlazan sin mezclarlas, como las grabó el artista.
+function fadeLength(a, b) {
+  if (!crossfade.value || !a || !b) return 0;
+  const key = albumKey(a);
+  if (key && key === albumKey(b) && a.disc === b.disc && b.trackNo === a.trackNo + 1) return 0;
+  return Math.min(crossfade.value, audio.duration / 3, (b.duration || Infinity) / 3);
+}
+async function prepare(id) {
+  if (fade || ready.id === id || ready.busy === id) return;
+  dropReady();
+  ready.busy = id;
+  const mine = token;
+  try {
+    const blob = await openTrack(tracks.value.get(id));
+    if (mine !== token || ready.busy !== id || queue.value[nextIndex()] !== id) return;
+    ready.url = URL.createObjectURL(blob);
+    ready.id = id;
+    ready.el.src = ready.url;
+  } catch {
+    // Se intentará de la forma normal al terminar la canción.
+  }
+}
+function handOver(seconds) {
+  const at = nextIndex();
+  const old = { el: audio, url: objectUrl };
+  if (counted !== token) markPlayed(loadedId);
+  token++;
+  audio = ready.el;
+  objectUrl = ready.url;
+  loadedId = ready.id;
+  ready.el = old.el;
+  ready.id = ready.busy = null;
+  ready.url = '';
+  batch(() => {
+    index.value = at;
+    time.value = 0;
+    duration.value = audio.duration || current.value?.duration || 0;
+  });
+  announce(current.value);
+  if (audio.duration > 0) updateDuration(current.value, audio.duration);
+  if (seconds > 0) {
+    const from = performance.now();
+    audio.volume = 0;
+    fade = { ...old };
+    fade.timer = setInterval(() => {
+      const k = Math.min(1, (performance.now() - from) / (seconds * 1000));
+      // Curva de igual potencia: el volumen total no cae a la mitad del cruce.
+      audio.volume = volume.value * Math.sin((k * Math.PI) / 2);
+      old.el.volume = volume.value * Math.cos((k * Math.PI) / 2);
+      if (k === 1) endFade();
+    }, 50);
+  } else {
+    release(old.el, old.url);
+    audio.volume = volume.value;
+  }
+  audio.play().catch(() => start());
+}
+function approach() {
+  const id = queue.value[nextIndex()];
+  const left = audio.duration - audio.currentTime;
+  if (!canSetVolume || !id || fade || !Number.isFinite(left) || audio.paused) return;
+  const gap = fadeLength(current.value, tracks.value.get(id));
+  if (left < gap + 15) prepare(id);
+  if (gap && left <= gap && left > 0.4 && ready.id === id && ready.el.readyState >= 3) handOver(left);
 }
 
 const mix = (list, first) => {
@@ -150,13 +255,15 @@ export function jump(i) {
 // Posición exacta del audio, sin esperar al siguiente aviso de tiempo.
 export const now = () => (loadedId === current.value?.id ? audio.currentTime : time.value);
 export function seek(s) {
+  endFade();
   if (loadedId === current.value?.id) audio.currentTime = s;
   else resumeAt = s;
   time.value = s;
   position();
 }
 export function setVolume(v) {
-  volume.value = audio.volume = v;
+  volume.value = v;
+  if (!fade) audio.volume = v;
   localStorage.setItem('vault-volume', v);
 }
 export const toggleShuffle = () =>
@@ -222,34 +329,38 @@ export function setSleep(v) {
 }
 
 // ---------- Eventos ----------
-audio.addEventListener('play', () => audio.src !== SILENCE && (playing.value = true));
-audio.addEventListener('playing', () => {
+// Solo cuenta lo que pasa en el reproductor activo; el otro está terminando o preparándose.
+const on = (name, fn) => players.forEach((p) => p.addEventListener(name, () => p === audio && fn()));
+on('play', () => audio.src !== SILENCE && (playing.value = true));
+on('playing', () => {
   if (audio.src === SILENCE) return;
   loading.value = false;
   failures = 0;
   position();
   prefetch();
 });
-audio.addEventListener('waiting', () => audio.src !== SILENCE && (loading.value = true));
-audio.addEventListener('pause', () => {
+on('waiting', () => audio.src !== SILENCE && (loading.value = true));
+on('pause', () => {
+  endFade();
   playing.value = false;
   remember();
 });
-audio.addEventListener('durationchange', () => {
+on('durationchange', () => {
   if (audio.src === SILENCE || !Number.isFinite(audio.duration)) return;
   duration.value = audio.duration;
   if (current.value) updateDuration(current.value, audio.duration);
   position();
 });
-audio.addEventListener('timeupdate', () => {
+on('timeupdate', () => {
   if (audio.src === SILENCE || loadedId !== current.value?.id) return;
   time.value = audio.currentTime;
   if (audio.currentTime > 10 && counted !== token) {
     counted = token;
     markPlayed(loadedId);
   }
+  approach();
 });
-audio.addEventListener('ended', () => {
+on('ended', () => {
   if (audio.src === SILENCE) return;
   if (counted !== token) markPlayed(loadedId);
   if (sleepAt.value === 'track') {
@@ -259,12 +370,18 @@ audio.addEventListener('ended', () => {
   if (repeat.value === 'one') {
     seek(0);
     audio.play();
-  } else next(true);
+  } else if (ready.id && ready.id === queue.value[nextIndex()]) handOver(0);
+  else next(true);
 });
-audio.addEventListener('error', () => {
+on('error', () => {
   if (!audio.getAttribute('src') || audio.src === SILENCE || !current.value || loadedId !== current.value.id) return;
   fail(current.value, `Este navegador no puede reproducir “${current.value.title}”.`);
 });
+
+for (const p of players)
+  p.addEventListener('error', () => {
+    if (p === ready.el && ready.id) dropReady();
+  });
 
 function prefetch() {
   const t = tracks.value.get(queue.value[index.value + 1]);
@@ -293,16 +410,16 @@ function position() {
   } catch {}
 }
 if (navigator.mediaSession) {
-  const on = (a, f) => {
+  const action = (a, f) => {
     try {
       navigator.mediaSession.setActionHandler(a, f);
     } catch {}
   };
-  on('play', toggle);
-  on('pause', () => audio.pause());
-  on('nexttrack', () => next());
-  on('previoustrack', prev);
-  on('seekto', (e) => seek(e.seekTime));
+  action('play', toggle);
+  action('pause', () => audio.pause());
+  action('nexttrack', () => next());
+  action('previoustrack', prev);
+  action('seekto', (e) => seek(e.seekTime));
   effect(() => {
     navigator.mediaSession.playbackState = playing.value ? 'playing' : current.value ? 'paused' : 'none';
   });

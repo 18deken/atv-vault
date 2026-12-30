@@ -7,6 +7,7 @@ import * as local from '../sources/local.js';
 import { CLOUDS } from '../sources/cloud.js';
 import * as sub from '../sources/subsonic.js';
 import { ensure as ensureLyrics } from './lyrics.js';
+import { finder, join, refOf, split } from './refs.js';
 import { AuthError } from '../sources/oauth.js';
 
 export const ready = signal(false);
@@ -16,6 +17,9 @@ export const playlists = signal([]);
 export const favs = signal(new Set());
 export const history = signal([]);
 export const offline = signal(new Map()); // id -> { size, at, pinned }
+// Historial de favoritas con fecha, para combinarlo entre dispositivos: clave -> { on, at, r }
+export const favLog = signal({});
+export const gone = signal({}); // playlists eliminadas: id -> fecha
 export const scan = signal(null); // { name, done, total }
 export const saving = signal(null); // { done, total }
 export const toast = signal(null);
@@ -71,16 +75,19 @@ export const artists = computed(() => {
   return new Map([...m].sort((x, y) => cmp(x[1].name, y[1].name)));
 });
 export const recentAlbums = computed(() => [...albums.value.values()].sort((a, b) => b.addedAt - a.addedAt));
+export const refHere = (t) => refOf(t, sourceOf(t));
 export const sourceOf = (t) => sources.value.find((s) => s.id === t.sourceId);
 
 export async function load() {
-  const [t, s, p, m, f, h] = await Promise.all([
+  const [t, s, p, m, f, h, fl, g] = await Promise.all([
     db.all('tracks'),
     db.all('sources'),
     db.all('playlists'),
     db.all('blobMeta'),
     db.getKV('favs', []),
     db.getKV('history', []),
+    db.getKV('favLog', {}),
+    db.getKV('gone', {}),
   ]);
   batch(() => {
     tracks.value = new Map(t.map((x) => [x.id, x]));
@@ -89,6 +96,15 @@ export async function load() {
     offline.value = new Map(m.map(({ id, ...x }) => [id, x]));
     favs.value = new Set(f);
     history.value = h;
+    gone.value = g;
+    // Favoritas marcadas antes de que existiera el respaldo.
+    const log = { ...fl };
+    for (const id of f) {
+      const x = tracks.value.get(id);
+      const ref = x && refHere(x);
+      if (ref && !log[ref.k]) log[ref.k] = { on: true, at: 1, r: ref };
+    }
+    favLog.value = log;
     ready.value = true;
   });
   for (const x of s) if (x.handle) checkAccess(x, false);
@@ -130,7 +146,7 @@ export async function checkAccess(s, ask) {
   return ok;
 }
 
-const newSource = (type, name, extra) => ({ id: crypto.randomUUID(), type, name, addedAt: Date.now(), ...extra });
+export const newSource = (type, name, extra) => ({ id: crypto.randomUUID(), type, name, addedAt: Date.now(), ...extra });
 
 export async function addFolder() {
   let handle;
@@ -158,12 +174,20 @@ export async function importFiles(mode) {
 }
 
 const cloudOf = (s) => CLOUDS[s.type];
+async function unhide(s) {
+  const k = `${s.type}|${s.accountId}`;
+  await db.setKV(
+    'hiddenSources',
+    (await db.getKV('hiddenSources', [])).filter((x) => x !== k),
+  );
+}
 export async function connectCloud(type, auth) {
   const draft = newSource(type, '', { auth, folders: [] });
   const acc = await cloudOf(draft).account(draft, async () => {});
   const old = sources.value.find((x) => x.type === type && x.accountId === acc.id);
   const s = old || Object.assign(draft, { accountId: acc.id });
   Object.assign(s, { auth: { ...auth, refresh: auth.refresh || old?.auth.refresh || '' }, name: acc.label, expired: false });
+  await unhide(s);
   await saveSource(s);
   return s;
 }
@@ -173,6 +197,7 @@ export async function connectSubsonic(url, user, password) {
   await sub.ping(s);
   const old = sources.value.find((x) => x.type === 'subsonic' && x.accountId === s.accountId);
   const kept = old ? Object.assign(old, { auth, expired: false }) : s;
+  await unhide(kept);
   await saveSource(kept);
   return kept;
 }
@@ -312,8 +337,10 @@ async function index(s, entries, { keepMissing = false } = {}) {
     }),
   );
   await flush();
+  await relink();
   if (!running.size) scan.value = null;
   s.scannedAt = Date.now();
+  s.restored = false;
   if (fatal instanceof AuthError) s.expired = true;
   await saveSource(s);
   if (fatal?.name === 'QuotaExceededError') throw new Error('No queda espacio en este dispositivo. Se guardaron las canciones que cupieron.');
@@ -325,16 +352,22 @@ export const count = (n, one, many) => `${n.toLocaleString('es')} ${n === 1 ? on
 
 async function forget(ids) {
   if (!ids.length) return;
+  // Las playlists y favoritas conservan la referencia: si la música vuelve, la canción reaparece en su sitio.
+  const out = new Set(ids);
+  const kept = playlists.value.filter((p) => p.ids.some((i) => out.has(i))).map((p) => [p, itemsOf(p)]);
   await db.del('tracks', ...ids);
   await db.del('lyrics', ...ids);
   await dropOffline(ids);
   const m = new Map(tracks.value);
   ids.forEach((i) => m.delete(i));
   tracks.value = m;
+  for (const [p, items] of kept) await putPlaylist({ ...p, ...split(items, finder(tracks.value, sources.value)) });
+  if (ids.some((i) => favs.value.has(i))) setFavs(new Set([...favs.value].filter((i) => !out.has(i))));
 }
 export const removeTracks = forget;
 
 export async function removeSource(s) {
+  if (s.accountId) await db.setKV('hiddenSources', [...new Set([...(await db.getKV('hiddenSources', [])), `${s.type}|${s.accountId}`])]);
   await forget([...tracks.value.values()].filter((t) => t.sourceId === s.id).map((t) => t.id));
   await db.del('sources', s.id);
   sources.value = sources.value.filter((x) => x.id !== s.id);
@@ -356,6 +389,7 @@ export async function openTrack(t, { ask = false, pin = false } = {}) {
   }
   const s = sourceOf(t);
   if (!s) throw new Error('La fuente de esta canción ya no está conectada.');
+  if (s.restored && s.expired) throw new Error(`Vuelve a conectar ${s.name} en Fuentes para escucharla aquí.`);
   if (s.type === 'copy') throw new Error('La copia de esta canción ya no está en el dispositivo. Vuelve a importarla.');
   if (s.type === 'folder') {
     if (!(await checkAccess(s, ask))) throw new Error(`Falta tu permiso para leer la carpeta ${s.name}.`);
@@ -430,19 +464,91 @@ export async function saveOffline(list) {
 }
 
 // ---------- Colecciones ----------
-export function toggleFav(t) {
-  const f = new Set(favs.value);
-  f.has(t.id) ? f.delete(t.id) : f.add(t.id);
+function setFavs(f) {
   favs.value = f;
   db.setKV('favs', [...f]);
+}
+export function toggleFav(t) {
+  const f = new Set(favs.value);
+  const on = !f.has(t.id);
+  on ? f.add(t.id) : f.delete(t.id);
+  setFavs(f);
+  const r = refHere(t);
+  setFavLog({ ...favLog.value, [r.k]: { on, at: Date.now(), r } });
+}
+export function setFavLog(log) {
+  favLog.value = log;
+  db.setKV('favLog', log);
 }
 export function markPlayed(id) {
   history.value = [{ id, at: Date.now() }, ...history.value.filter((h) => h.id !== id)].slice(0, 200);
   db.setKV('history', history.value);
 }
-async function savePlaylist(p) {
+async function putPlaylist(p) {
   await db.put('playlists', p);
   playlists.value = [...playlists.value.filter((x) => x.id !== p.id), p].sort((a, b) => cmp(a.name, b.name));
+}
+const savePlaylist = (p) => putPlaylist({ ...p, updatedAt: Date.now() });
+export const itemsOf = (p) => join(p.ids, p.pending, (i) => tracks.value.has(i) && refHere(tracks.value.get(i)));
+
+// Vuelve a unir playlists y favoritas con la música que hay ahora en la biblioteca.
+export async function relink() {
+  const find = finder(tracks.value, sources.value);
+  for (const p of playlists.value)
+    if (p.pending?.length) {
+      const next = split(itemsOf(p), find);
+      if (next.pending.length !== p.pending.length) await putPlaylist({ ...p, ...next });
+    }
+  const f = new Set(favs.value);
+  for (const { on, r } of Object.values(favLog.value)) {
+    const id = find(r);
+    if (id) on ? f.add(id) : f.delete(id);
+  }
+  if (f.size !== favs.value.size || [...f].some((i) => !favs.value.has(i))) setFavs(f);
+}
+// Aplica información llegada del respaldo.
+export async function applyBackup(doc) {
+  const find = finder(tracks.value, sources.value);
+  for (const [id, x] of Object.entries(doc.playlists)) {
+    const mine = playlists.value.find((p) => p.id === id);
+    if (x.deleted) {
+      if (mine) await dropPlaylist(id, x.at);
+      else if (!gone.value[id]) setGone(id, x.at);
+    } else if (!mine || (mine.updatedAt || mine.createdAt || 1) < x.at)
+      await putPlaylist({ id, name: x.name, createdAt: x.createdAt, updatedAt: x.at, ...split(x.items, find) });
+  }
+  setFavLog(doc.favs);
+  const seen = new Map(history.value.map((h) => [h.id, h.at]));
+  for (const h of Object.values(doc.history)) {
+    const id = find(h.r);
+    if (id && (seen.get(id) || 0) < h.at) seen.set(id, h.at);
+  }
+  const next = [...seen]
+    .map(([id, at]) => ({ id, at }))
+    .sort((a, b) => b.at - a.at)
+    .slice(0, 200);
+  if (JSON.stringify(next) !== JSON.stringify(history.value)) {
+    history.value = next;
+    db.setKV('history', next);
+  }
+  await relink();
+}
+export async function addRestoredTracks(rows) {
+  if (!rows.length) return;
+  await db.put('tracks', ...rows);
+  const m = new Map(tracks.value);
+  for (const r of rows) m.set(r.id, r);
+  tracks.value = m;
+  await relink();
+}
+function setGone(id, at) {
+  gone.value = { ...gone.value, [id]: at };
+  db.setKV('gone', gone.value);
+}
+async function dropPlaylist(id, at) {
+  await db.del('playlists', id);
+  playlists.value = playlists.value.filter((x) => x.id !== id);
+  setGone(id, at);
 }
 export async function createPlaylist(name, ids = []) {
   const p = { id: crypto.randomUUID(), name, ids, createdAt: Date.now() };
@@ -452,10 +558,7 @@ export async function createPlaylist(name, ids = []) {
 export const renamePlaylist = (p, name) => savePlaylist({ ...p, name });
 export const addToPlaylist = (p, ids) => savePlaylist({ ...p, ids: [...new Set([...p.ids, ...ids])] });
 export const removeFromPlaylist = (p, id) => savePlaylist({ ...p, ids: p.ids.filter((i) => i !== id) });
-export async function deletePlaylist(p) {
-  await db.del('playlists', p.id);
-  playlists.value = playlists.value.filter((x) => x.id !== p.id);
-}
+export const deletePlaylist = (p) => dropPlaylist(p.id, Date.now());
 export const byIds = (ids) => ids.map((i) => tracks.value.get(i)).filter(Boolean);
 
 export async function updateDuration(t, duration) {

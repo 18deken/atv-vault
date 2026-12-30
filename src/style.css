@@ -1475,3 +1475,10 @@ progress {
     transition: none !important;
   }
 }
+
+.account > .note {
+  margin: 0 0 14px;
+}
+.account .btn.primary {
+  margin-bottom: 6px;
+}

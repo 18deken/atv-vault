@@ -3,7 +3,10 @@ import { ChevronRight, Cloud, Files, Folder, FolderOpen, HardDrive, KeyRound, Re
 import * as lib from '../lib/library.js';
 import { canPickFolder, canUploadFolder } from '../sources/local.js';
 import { clientId, redirectUri, setClientId, startLogin } from '../sources/oauth.js';
+import * as pl from '../lib/player.js';
 import * as ly from '../lib/lyrics.js';
+import { Account } from './account.jsx';
+import { APPDATA, account } from '../lib/account.js';
 import { Empty, attempt } from './parts.jsx';
 import { SheetHead, closeSheet, confirmSheet, sheet } from './menus.jsx';
 
@@ -39,7 +42,8 @@ const LABEL = {
 };
 
 function connect(type, hint) {
-  if (clientId(type)) return attempt(startLogin(type, hint));
+  // Con la cuenta activa, un solo inicio de sesión sirve para la música y para el respaldo.
+  if (clientId(type)) return attempt(startLogin(type, hint, type === 'drive' && account.value ? APPDATA : ''));
   sheet.value = () => <KeyForm type={type} />;
 }
 
@@ -324,6 +328,7 @@ export function Sources() {
       )}
       <h2>Añadir música</h2>
       <AddSource />
+      <Account />
       <h2>Ajustes</h2>
       <div class="settings">
         <label class="setting">
@@ -333,6 +338,25 @@ export function Sources() {
             <option value="light">Claro</option>
             <option value="dark">Oscuro</option>
           </select>
+        </label>
+        <label class="setting">
+          <span>
+            Transición entre canciones
+            <span class="s">
+              {pl.canSetVolume
+                ? 'Mezcla el final de una con el inicio de la siguiente'
+                : 'No disponible en iPhone y iPad: Safari no deja cambiar el volumen desde una web'}
+            </span>
+          </span>
+          {pl.canSetVolume && (
+            <select value={String(pl.crossfade.value)} onChange={(e) => pl.setCrossfade(+e.currentTarget.value)}>
+              {[0, 2, 3, 5, 8, 12].map((n) => (
+                <option key={n} value={String(n)}>
+                  {n ? `${n} segundos` : 'Desactivada'}
+                </option>
+              ))}
+            </select>
+          )}
         </label>
         <label class="setting">
           <span>
