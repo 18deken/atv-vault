@@ -6,6 +6,7 @@ import { extOf, mimeOf } from './names.js';
 import * as local from '../sources/local.js';
 import { CLOUDS } from '../sources/cloud.js';
 import * as sub from '../sources/subsonic.js';
+import { ensure as ensureLyrics } from './lyrics.js';
 import { AuthError } from '../sources/oauth.js';
 
 export const ready = signal(false);
@@ -419,6 +420,7 @@ export async function saveOffline(list) {
     for (const t of todo) {
       if (stopSaving) break;
       await openTrack(t, { pin: true });
+      await ensureLyrics(t).catch(() => {});
       saving.value = { done: ++done, total: todo.length };
     }
     say(`${count(done, 'canción disponible', 'canciones disponibles')} sin conexión.`);

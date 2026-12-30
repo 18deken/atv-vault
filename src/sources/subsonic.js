@@ -110,3 +110,16 @@ export async function read(s, t) {
   if (!r.ok || r.headers.get('Content-Type')?.includes('json')) throw new Error('El servidor no entregó la canción.');
   return r;
 }
+
+// Letra guardada en el servidor (extensión de OpenSubsonic).
+export async function lyrics(s, t) {
+  const list = (await call(s, 'getLyricsBySongId', { id: t.remoteId })).lyricsList?.structuredLyrics || [];
+  const l = list.find((x) => x.synced) || list[0];
+  if (!l?.line?.length) return null;
+  const off = (l.offset || 0) / 1000;
+  return {
+    synced: !!l.synced,
+    lines: l.line.map((x) => (l.synced ? { t: Math.max(0, (x.start || 0) / 1000 - off), text: x.value || '' } : { text: x.value || '' })),
+    from: 'server',
+  };
+}

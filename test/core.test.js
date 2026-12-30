@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { parseLrc } from '../src/lib/lrc.js';
+import { fromLyricsfile, parseLrc, withIntro } from '../src/lib/lrc.js';
 import { readHead } from '../src/lib/head.js';
 import { guess, isAudio } from '../src/lib/names.js';
 import { md5 } from '../src/sources/subsonic.js';
@@ -58,4 +58,38 @@ test('amplía la lectura cuando las etiquetas ID3 son grandes', async () => {
   file.set([73, 68, 51, 3, 0, 0, 0, 12, 0, 0]); // 196 608 bytes de etiquetas
   const out = await readHead(async (a, b) => file.slice(a, b), file.length, 'mp3');
   assert.equal(out.length, 196_608 + 10 + 16_384);
+});
+
+test('LRC ampliado con tiempos por palabra', () => {
+  const r = parseLrc('[00:10.00]<00:10.00>uno <00:10.50>dos');
+  assert.deepEqual(r.lines, [
+    {
+      t: 10,
+      text: 'uno dos',
+      words: [
+        { t: 10, text: 'uno ' },
+        { t: 10.5, text: 'dos' },
+      ],
+    },
+  ]);
+  assert.deepEqual(withIntro(r.lines)[0], { t: 0, text: '' });
+});
+test('Lyricsfile con tiempos por palabra', () => {
+  const doc = {
+    lines: [
+      {
+        text: 'uno dos',
+        start_ms: 1000,
+        words: [
+          { text: 'uno ', start_ms: 1000 },
+          { text: 'dos', start_ms: 1500 },
+        ],
+      },
+      { text: 'tres', start_ms: 3000 },
+    ],
+  };
+  const r = fromLyricsfile(doc);
+  assert.equal(r.lines[0].words[1].t, 1.5);
+  assert.deepEqual(r.lines[1], { t: 3, text: 'tres' });
+  assert.equal(fromLyricsfile({ lines: [{ text: 'x', start_ms: 0 }] }), null);
 });

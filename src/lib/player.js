@@ -147,6 +147,8 @@ export function jump(i) {
   failures = 0;
   start(true, true);
 }
+// Posición exacta del audio, sin esperar al siguiente aviso de tiempo.
+export const now = () => (loadedId === current.value?.id ? audio.currentTime : time.value);
 export function seek(s) {
   if (loadedId === current.value?.id) audio.currentTime = s;
   else resumeAt = s;

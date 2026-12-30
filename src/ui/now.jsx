@@ -19,10 +19,10 @@ import {
   Volume2,
   X,
 } from 'lucide-preact';
-import * as db from '../lib/db.js';
 import * as lib from '../lib/library.js';
 import * as pl from '../lib/player.js';
 import { Art, clock } from './parts.jsx';
+import { Lyrics, Peek, useLyrics } from './lyrics.jsx';
 import { nowOpen, openTrackMenu, sleepSheet } from './menus.jsx';
 
 const PlayIcon = ({ size }) =>
@@ -158,47 +158,6 @@ export function Bar() {
   );
 }
 
-function Lyrics({ t }) {
-  const [ly, setLy] = useState(undefined);
-  const box = useRef();
-  useEffect(() => {
-    let live = true;
-    setLy(undefined);
-    db.get('lyrics', t.id).then((r) => live && setLy(r || null));
-    return () => (live = false);
-  }, [t.id]);
-  const at = ly?.synced ? ly.lines.findLastIndex((l) => l.t <= pl.time.value + 0.25) : -1;
-  useEffect(() => {
-    const el = box.current?.children[at];
-    if (el)
-      box.current.scrollTo({
-        top: el.offsetTop - box.current.clientHeight * 0.32,
-        behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
-      });
-  }, [at]);
-  if (ly === undefined) return <div class="lyrics" />;
-  if (!ly)
-    return (
-      <div class="panel-empty">
-        <strong>Sin letra</strong>
-        <p>Pon un archivo .lrc con el mismo nombre junto a la canción y actualiza la carpeta.</p>
-      </div>
-    );
-  return (
-    <div class={`lyrics ${ly.synced ? 'synced' : ''}`} ref={box}>
-      {ly.lines.map((l, i) =>
-        ly.synced ? (
-          <button key={i} class={i === at ? 'is-now' : ''} onClick={() => pl.seek(l.t)}>
-            {l.text || '…'}
-          </button>
-        ) : (
-          <p key={i}>{l.text}</p>
-        ),
-      )}
-    </div>
-  );
-}
-
 function Queue() {
   const list = lib.byIds(pl.queue.value);
   const i = pl.index.value;
@@ -262,6 +221,7 @@ export function NowPlaying() {
     lib.artUrl(t).then((u) => live && setBg(u));
     return () => (live = false);
   }, [t?.artId, t?.coverId]);
+  useLyrics(t, open);
   // Deslizar hacia abajo para cerrar.
   const y0 = useRef(null);
   const drag = {
@@ -302,6 +262,7 @@ export function NowPlaying() {
                   <Ellipsis size={22} />
                 </button>
               </div>
+              {view !== 'letra' && <Peek t={t} onOpen={() => setView('letra')} />}
               <Scrub />
               <div class="transport big">
                 <Mix />

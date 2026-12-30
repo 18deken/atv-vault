@@ -20,7 +20,7 @@ Reproductor web de tu propia música. Lee las carpetas que elijas de tu disposit
 
 - Biblioteca por artistas, álbumes, canciones, favoritas y playlists, con búsqueda que ignora acentos.
 - Etiquetas y portadas de MP3, M4A, FLAC, OGG, Opus y WAV. El formato que suena depende del navegador.
-- Letras incrustadas o en archivos `.lrc` junto a la canción, sincronizadas.
+- Letras sincronizadas por línea, y por palabra cuando existen. Se toman del archivo, de un `.lrc` junto a la canción, de tu servidor Navidrome o de [LRCLIB](https://lrclib.net). La búsqueda en LRCLIB envía título, artista, álbum y duración, y se puede desactivar en Fuentes.
 - Cola editable, mezcla, repetición y temporizador.
 - Controles en la pantalla de bloqueo.
 - Canciones de la nube disponibles sin conexión.

@@ -3,6 +3,7 @@ import { ChevronRight, Cloud, Files, Folder, FolderOpen, HardDrive, KeyRound, Re
 import * as lib from '../lib/library.js';
 import { canPickFolder, canUploadFolder } from '../sources/local.js';
 import { clientId, redirectUri, setClientId, startLogin } from '../sources/oauth.js';
+import * as ly from '../lib/lyrics.js';
 import { Empty, attempt } from './parts.jsx';
 import { SheetHead, closeSheet, confirmSheet, sheet } from './menus.jsx';
 
@@ -332,6 +333,13 @@ export function Sources() {
             <option value="light">Claro</option>
             <option value="dark">Oscuro</option>
           </select>
+        </label>
+        <label class="setting">
+          <span>
+            Buscar letras en internet
+            <span class="s">Envía título, artista, álbum y duración a LRCLIB</span>
+          </span>
+          <input type="checkbox" role="switch" class="switch" checked={ly.online.value} onChange={(e) => ly.setOnline(e.currentTarget.checked)} />
         </label>
         <div class="setting">
           <span>
