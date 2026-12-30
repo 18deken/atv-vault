@@ -1540,3 +1540,34 @@ progress {
 .fields + .btn.wide + .note {
   margin-top: 16px;
 }
+
+/* Volver */
+.backbar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  padding: calc(env(safe-area-inset-top) + 4px) calc(var(--pad) - 10px) 4px;
+  background: var(--bg);
+}
+.backbar button {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 44px;
+  padding-right: 14px;
+  color: var(--accent);
+  font-size: 17px;
+  font-weight: 550;
+}
+.backbar + .page {
+  padding-top: 10px;
+}
+.sheet-head h2 {
+  flex: 1;
+  min-width: 0;
+}
+.sheet-head .sheet-back {
+  margin: 0 -4px 0 -12px;
+  color: var(--accent);
+}

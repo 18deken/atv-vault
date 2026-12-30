@@ -1,5 +1,5 @@
 // Guarda la app para abrirla sin conexión. La música vive en IndexedDB, no aquí.
-const CACHE = 'vault-app-v4';
+const CACHE = 'vault-app-v5';
 
 self.addEventListener('install', (e) => {
   e.waitUntil(

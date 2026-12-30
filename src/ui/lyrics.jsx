@@ -5,7 +5,7 @@ import * as pl from '../lib/player.js';
 import * as ly from '../lib/lyrics.js';
 import { parseLrc, withIntro } from '../lib/lrc.js';
 import { attempt, clock } from './parts.jsx';
-import { SheetHead, closeSheet, sheet } from './menus.jsx';
+import { SheetHead, closeSheet, show } from './menus.jsx';
 
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const lineAt = (lines, t) => {
@@ -169,7 +169,7 @@ export function Lyrics({ t }) {
   );
 }
 
-const openTools = (t) => (sheet.value = () => <Tools t={t} />);
+const openTools = (t) => show(() => <Tools t={t} />);
 function Tools({ t }) {
   const { data } = currentFor(t);
   const o = data?.offset || 0;
@@ -218,7 +218,7 @@ function pickLrc(t) {
   input.click();
 }
 
-const openSearch = (t) => (sheet.value = () => <SearchLyrics t={t} />);
+const openSearch = (t) => show(() => <SearchLyrics t={t} />);
 function SearchLyrics({ t }) {
   const [title] = useState(ly.cleanTitle(t.title));
   const [artist] = useState(ly.mainArtist(t.artist || ''));

@@ -1,11 +1,11 @@
 import { useState } from 'preact/hooks';
-import { ArrowLeft, Image as ImageIcon, RotateCcw, Search } from 'lucide-preact';
+import { Image as ImageIcon, RotateCcw, Search } from 'lucide-preact';
 import * as lib from '../lib/library.js';
 import * as dz from '../lib/deezer.js';
 import { cleanTitle, mainArtist, pairAlbum } from '../lib/match.js';
 import { saveArt } from '../lib/tags.js';
-import { Art, attempt, clock, go, route } from './parts.jsx';
-import { SheetHead, closeSheet, sheet } from './menus.jsx';
+import { Art, attempt, clock, route, swap } from './parts.jsx';
+import { SheetHead, closeSheet, show } from './menus.jsx';
 
 const NUMBERS = ['year', 'trackNo', 'disc'];
 const LABEL = {
@@ -20,8 +20,8 @@ const LABEL = {
 };
 const NOTE = 'Los cambios se guardan en ATV Vault y en tu respaldo. Tus archivos originales no se modifican.';
 
-export const editSong = (t) => (sheet.value = () => <SongEditor key={t.id} t={lib.tracks.value.get(t.id) || t} />);
-export const editAlbum = (a) => (sheet.value = () => <AlbumEditor key={a.key} a={a} />);
+export const editSong = (t) => show(() => <SongEditor key={t.id} t={lib.tracks.value.get(t.id) || t} />);
+export const editAlbum = (a) => show(() => <AlbumEditor key={a.key} a={a} />);
 
 function pickImage(done) {
   const input = document.createElement('input');
@@ -114,10 +114,7 @@ function Results({ title, first, second, labels, find, render, onUse, onBack }) 
         run(f.get('a'), f.get('b'));
       }}
     >
-      <SheetHead title={title} />
-      <button type="button" class="item back" onClick={onBack}>
-        <ArrowLeft size={20} /> Volver al editor
-      </button>
+      <SheetHead title={title} onBack={onBack} />
       <div class="fields">
         <label class="field half">
           {labels[0]}
@@ -195,7 +192,7 @@ function SongEditor({ t }) {
     closeSheet();
     lib.say('Información guardada.');
     // Si la vista abierta era un álbum que cambió de nombre, se sigue a la canción.
-    if (before.name === 'album' && before.id === key && !lib.albums.value.has(key)) go('album', lib.albumKey(lib.tracks.value.get(t.id)));
+    if (before.name === 'album' && before.id === key && !lib.albums.value.has(key)) swap('album', lib.albumKey(lib.tracks.value.get(t.id)));
   };
   return (
     <form onSubmit={(e) => (e.preventDefault(), setSaving(true), attempt(save()).then(() => setSaving(false)))}>
@@ -272,7 +269,7 @@ function AlbumEditor({ a }) {
     await lib.editTracks(list);
     closeSheet();
     lib.say(`Se actualizaron ${lib.count(list.length, 'canción', 'canciones')}.`);
-    if (route.value.name === 'album') go('album', lib.albumKey(lib.tracks.value.get(a.tracks[0].id)));
+    if (route.value.name === 'album') swap('album', lib.albumKey(lib.tracks.value.get(a.tracks[0].id)));
   };
   const some = a.tracks.some((t) => t.edits);
   return (
@@ -311,7 +308,7 @@ function AlbumEditor({ a }) {
               lib.restoreTags(a.tracks).then(() => {
                 closeSheet();
                 lib.say('Se restauraron las etiquetas de los archivos.');
-                if (route.value.name === 'album') go('album', lib.albumKey(lib.tracks.value.get(a.tracks[0].id)));
+                if (route.value.name === 'album') swap('album', lib.albumKey(lib.tracks.value.get(a.tracks[0].id)));
               }),
             )
           }

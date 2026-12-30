@@ -9,7 +9,7 @@ import * as ly from '../lib/lyrics.js';
 import { Account } from './account.jsx';
 import { APPDATA, account } from '../lib/account.js';
 import { Empty, attempt } from './parts.jsx';
-import { SheetHead, closeSheet, confirmSheet, sheet } from './menus.jsx';
+import { SheetHead, closeSheet, confirmSheet, show } from './menus.jsx';
 
 const CLOUD = {
   drive: {
@@ -45,7 +45,7 @@ const LABEL = {
 function connect(type, hint) {
   // Con la cuenta activa, un solo inicio de sesión sirve para la música y para el respaldo.
   if (clientId(type)) return attempt(startLogin(type, hint, type === 'drive' && account.value ? APPDATA : ''));
-  sheet.value = () => <KeyForm type={type} />;
+  show(() => <KeyForm type={type} />);
 }
 
 function KeyForm({ type }) {
@@ -137,7 +137,11 @@ function ServerForm({ source }) {
   );
 }
 
-export const chooseFolders = (s) => (sheet.value = () => <FolderPicker key={s.id} s={s} />);
+export function chooseFolders(s) {
+  // Tras conectar no tiene sentido volver al formulario.
+  closeSheet();
+  show(() => <FolderPicker key={s.id} s={s} />);
+}
 function FolderPicker({ s }) {
   const flat = s.type === 'subsonic';
   const [trail, setTrail] = useState([]);
@@ -228,7 +232,7 @@ export function AddSource() {
       {Object.entries(CLOUD).map(([k, c]) => (
         <O key={k} icon={k === 'drive' ? HardDrive : Cloud} title={c.name} text="Elige qué carpetas usar" onClick={() => connect(k)} />
       ))}
-      <O icon={Server} title="Navidrome o Subsonic" text="Tu propio servidor de música" onClick={() => (sheet.value = () => <ServerForm />)} />
+      <O icon={Server} title="Navidrome o Subsonic" text="Tu propio servidor de música" onClick={() => show(() => <ServerForm />)} />
     </div>
   );
 }
@@ -238,7 +242,7 @@ function SourceRow({ s }) {
   const n = [...lib.tracks.value.values()].filter((t) => t.sourceId === s.id).length;
   const I = ICON[s.type] || Cloud;
   const remote = !['folder', 'copy'].includes(s.type);
-  const reconnect = () => (s.type === 'subsonic' ? (sheet.value = () => <ServerForm source={s} />) : connect(s.type, s.name));
+  const reconnect = () => (s.type === 'subsonic' ? show(() => <ServerForm source={s} />) : connect(s.type, s.name));
   return (
     <li class="source">
       <I size={24} strokeWidth={1.8} />

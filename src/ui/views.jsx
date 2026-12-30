@@ -2,7 +2,7 @@ import { useMemo, useState } from 'preact/hooks';
 import { ChevronRight, FolderPlus, Heart, ListMusic, Pencil, Plus, Search as SearchIcon, Trash2 } from 'lucide-preact';
 import * as lib from '../lib/library.js';
 import * as pl from '../lib/player.js';
-import { Actions, AlbumCard, Art, Empty, Logo, SongList, clock, go, href, route } from './parts.jsx';
+import { Actions, AlbumCard, Art, Empty, Logo, SongList, clock, go, href, route, swap } from './parts.jsx';
 import { askName, confirmSheet } from './menus.jsx';
 import { editAlbum } from './edit.jsx';
 import { AddSource } from './sources.jsx';
@@ -368,7 +368,7 @@ export function Playlist() {
                   `¿Eliminar ${p.name}?`,
                   'Las canciones siguen en tu biblioteca.',
                   'Eliminar playlist',
-                  async () => (await lib.deletePlaylist(p), go('playlists')),
+                  async () => (await lib.deletePlaylist(p), swap('playlists')),
                 )
               }
             >

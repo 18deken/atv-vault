@@ -1,6 +1,21 @@
 import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { CheckCircle2, CloudDownload, Disc3, Heart, ListEnd, ListPlus, ListStart, ListX, Mic2, Pencil, Plus, Trash2, X } from 'lucide-preact';
+import {
+  CheckCircle2,
+  ChevronLeft,
+  CloudDownload,
+  Disc3,
+  Heart,
+  ListEnd,
+  ListPlus,
+  ListStart,
+  ListX,
+  Mic2,
+  Pencil,
+  Plus,
+  Trash2,
+  X,
+} from 'lucide-preact';
 import * as lib from '../lib/library.js';
 import * as pl from '../lib/player.js';
 import { editSong } from './edit.jsx';
@@ -8,7 +23,20 @@ import { Art, attempt, go } from './parts.jsx';
 
 export const sheet = signal(null); // contenido del diálogo abierto
 export const nowOpen = signal(false);
-export const closeSheet = () => (sheet.value = null);
+// Un menú abierto desde otro permite volver al anterior.
+const earlier = signal([]);
+export function show(body) {
+  earlier.value = sheet.value ? [...earlier.value, sheet.value] : [];
+  sheet.value = body;
+}
+export function closeSheet() {
+  earlier.value = [];
+  sheet.value = null;
+}
+function sheetBack() {
+  sheet.value = earlier.value.at(-1);
+  earlier.value = earlier.value.slice(0, -1);
+}
 
 export function SheetHost() {
   const ref = useRef();
@@ -25,10 +53,15 @@ export function SheetHost() {
   );
 }
 
-export const SheetHead = ({ title }) => (
+export const SheetHead = ({ title, onBack }) => (
   <header class="sheet-head">
+    {(onBack || earlier.value.length > 0) && (
+      <button type="button" class="icon sheet-back" aria-label="Volver" onClick={onBack || sheetBack}>
+        <ChevronLeft size={26} />
+      </button>
+    )}
     <h2>{title}</h2>
-    <button class="icon" aria-label="Cerrar" onClick={closeSheet}>
+    <button type="button" class="icon" aria-label="Cerrar" onClick={closeSheet}>
       <X size={20} />
     </button>
   </header>
@@ -44,7 +77,7 @@ const leave = (name, id) => {
   go(name, id);
 };
 
-export const openTrackMenu = (t, playlist) => (sheet.value = () => <TrackMenu t={t} playlist={playlist} />);
+export const openTrackMenu = (t, playlist) => show(() => <TrackMenu t={t} playlist={playlist} />);
 
 function TrackMenu({ t, playlist }) {
   const fav = lib.favs.value.has(t.id);
@@ -108,7 +141,7 @@ function TrackMenu({ t, playlist }) {
   );
 }
 
-export const openAddTo = (ids) => (sheet.value = () => <AddTo ids={ids} />);
+export const openAddTo = (ids) => show(() => <AddTo ids={ids} />);
 function AddTo({ ids }) {
   return (
     <>
@@ -132,7 +165,7 @@ function AddTo({ ids }) {
   );
 }
 
-export const askName = (title, value, action, done) => (sheet.value = () => <NameForm {...{ title, value, action, done }} />);
+export const askName = (title, value, action, done) => show(() => <NameForm {...{ title, value, action, done }} />);
 function NameForm({ title, value, action, done }) {
   const [v, set] = useState(value);
   return (
@@ -150,7 +183,7 @@ function NameForm({ title, value, action, done }) {
 }
 
 export const confirmSheet = (title, text, action, done) =>
-  (sheet.value = () => (
+  show(() => (
     <>
       <SheetHead title={title} />
       <p class="note">{text}</p>
@@ -161,7 +194,7 @@ export const confirmSheet = (title, text, action, done) =>
   ));
 
 export const sleepSheet = () =>
-  (sheet.value = () => (
+  show(() => (
     <>
       <SheetHead title="Temporizador" />
       {[15, 30, 45, 60].map((m) => (

@@ -9,7 +9,7 @@ import * as pl from './lib/player.js';
 import * as fix from './lib/complete.js';
 import * as acc from './lib/account.js';
 import { finishLogin } from './sources/oauth.js';
-import { Logo, attempt, href, route } from './ui/parts.jsx';
+import { BackBar, Logo, attempt, href, route } from './ui/parts.jsx';
 import * as V from './ui/views.jsx';
 import { Sources, chooseFolders } from './ui/sources.jsx';
 import { SheetHost, sheet } from './ui/menus.jsx';
@@ -158,6 +158,7 @@ function App() {
     <div class={`app ${pl.current.value ? 'has-player' : ''}`}>
       <Side />
       <main id="main" ref={main}>
+        <BackBar />
         <div class="page" key={key}>
           {lib.ready.value && <View />}
         </div>

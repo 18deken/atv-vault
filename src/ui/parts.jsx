@@ -1,6 +1,6 @@
 import { signal } from '@preact/signals';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import { CheckCircle2, CloudDownload, Ellipsis, Heart, Play, Shuffle } from 'lucide-preact';
+import { CheckCircle2, ChevronLeft, CloudDownload, Ellipsis, Heart, Play, Shuffle } from 'lucide-preact';
 import { WORDMARK, GRADIENTS, MARK } from './logo.js';
 import * as lib from '../lib/library.js';
 import * as pl from '../lib/player.js';
@@ -29,8 +29,61 @@ function parse() {
   } catch {}
   return { name: name || 'inicio', id };
 }
-addEventListener('hashchange', () => (route.value = parse()));
-export const go = (name, id) => (location.hash = `#/${name}${id ? `/${encodeURIComponent(id)}` : ''}`);
+// Cada entrada del historial guarda su número y de dónde vino. Así el botón Volver sabe si hay a dónde regresar
+// dentro de la app, también en iPhone, donde la app instalada no tiene barra del navegador.
+const NAMES = {
+  inicio: 'Inicio',
+  biblioteca: 'Biblioteca',
+  fuentes: 'Fuentes',
+  buscar: 'Buscar',
+  canciones: 'Canciones',
+  albumes: 'Álbumes',
+  artistas: 'Artistas',
+  playlists: 'Playlists',
+  favoritas: 'Favoritas',
+  album: 'Álbum',
+  artista: 'Artista',
+  playlist: 'Playlist',
+};
+const PARENT = {
+  album: 'albumes',
+  artista: 'artistas',
+  playlist: 'playlists',
+  canciones: 'biblioteca',
+  albumes: 'biblioteca',
+  artistas: 'biblioteca',
+  playlists: 'biblioteca',
+  favoritas: 'biblioteca',
+};
+const place = signal(history.state?.i >= 0 ? history.state : { i: 0, from: '' });
+let replacing = false;
+history.replaceState(place.value, '');
+addEventListener('hashchange', () => {
+  if (!(history.state?.i >= 0)) history.replaceState(replacing ? place.value : { i: place.value.i + 1, from: route.value.name }, '');
+  replacing = false;
+  place.value = history.state;
+  route.value = parse();
+});
+export const go = (name, id) => (location.hash = href(name, id));
+// Cambia de pantalla sin dejar la anterior en el historial, por ejemplo cuando ya no existe.
+export function swap(name, id) {
+  if (location.hash === href(name, id)) return;
+  replacing = true;
+  location.replace(href(name, id));
+}
+export function BackBar() {
+  const parent = PARENT[route.value.name];
+  if (!parent) return null;
+  const inside = place.value.i > 0;
+  const to = inside ? place.value.from : parent;
+  return (
+    <nav class="backbar" aria-label="Volver">
+      <button onClick={() => (inside ? history.back() : swap(parent))}>
+        <ChevronLeft size={26} /> {NAMES[to] || 'Volver'}
+      </button>
+    </nav>
+  );
+}
 export const href = (name, id) => `#/${name}${id ? `/${encodeURIComponent(id)}` : ''}`;
 
 export const clock = (s) => {
