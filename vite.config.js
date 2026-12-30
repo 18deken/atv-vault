@@ -20,6 +20,7 @@ const CSP = [
   "img-src 'self' blob: data: https:",
   'media-src blob: data:',
   "connect-src 'self' https:",
+  "frame-src 'self'",
   "manifest-src 'self'",
   "worker-src 'self'",
   "base-uri 'none'",

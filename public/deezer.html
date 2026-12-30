@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' https://api.deezer.com" />
+<meta name="referrer" content="no-referrer" />
+<title>Consulta a Deezer</title>
+<script>
+  // Deezer solo responde a otras webs con JSONP, que ejecuta un script suyo. Esta página se abre en un marco
+  // aislado (sandbox sin mismo origen): ese script no puede leer la biblioteca, las sesiones ni el almacenamiento.
+  addEventListener('message', function (e) {
+    if (e.source !== parent || !/^(search|search\/album|track\/\d+|album\/\d+|album\/\d+\/tracks)\?/.test(e.data.path)) return;
+    var name = 'cb' + e.data.id;
+    var s = document.createElement('script');
+    function done(m) {
+      delete window[name];
+      s.remove();
+      m.id = e.data.id;
+      parent.postMessage(m, '*');
+    }
+    window[name] = function (data) {
+      done({ data: data });
+    };
+    s.onerror = function () {
+      done({ failed: true });
+    };
+    s.src = 'https://api.deezer.com/' + e.data.path + '&output=jsonp&callback=' + name;
+    document.head.append(s);
+  });
+  parent.postMessage({ ready: true }, '*');
+</script>

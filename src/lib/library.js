@@ -7,6 +7,7 @@ import * as local from '../sources/local.js';
 import { CLOUDS } from '../sources/cloud.js';
 import * as sub from '../sources/subsonic.js';
 import { ensure as ensureLyrics } from './lyrics.js';
+import { fold } from './match.js';
 import { finder, join, refOf, split } from './refs.js';
 import { AuthError } from '../sources/oauth.js';
 
@@ -19,6 +20,7 @@ export const history = signal([]);
 export const offline = signal(new Map()); // id -> { size, at, pinned }
 // Historial de favoritas con fecha, para combinarlo entre dispositivos: clave -> { on, at, r }
 export const favLog = signal({});
+export const editLog = signal({}); // etiquetas editadas: clave -> { at, r, e }, con e nulo si se restauraron
 export const gone = signal({}); // playlists eliminadas: id -> fecha
 export const scan = signal(null); // { name, done, total }
 export const saving = signal(null); // { done, total }
@@ -34,8 +36,9 @@ export function say(text) {
 
 const collator = new Intl.Collator('es', { numeric: true, sensitivity: 'base' });
 export const cmp = collator.compare;
-export const fold = (s) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+export { fold };
 
+export const hasCover = (t) => !!(t.artId || t.coverUrl || t.coverId);
 export const songs = computed(() => [...tracks.value.values()].sort((a, b) => cmp(a.title, b.title)));
 const folderOf = (p) => p.slice(0, p.lastIndexOf('/')).replace(/\/(cd|disc|disco|disk)\s*\d+$/i, '');
 export const albumKey = (t) => (t.album ? `${fold(t.album)}|${t.albumArtist ? fold(t.albumArtist) : `${t.sourceId}:${folderOf(t.path)}`}` : '');
@@ -51,7 +54,7 @@ export const albums = computed(() => {
     if (!t.albumArtist && t.artist !== a.artist) a.artist = 'Varios artistas';
     a.year ||= t.year;
     a.addedAt = Math.max(a.addedAt, t.addedAt);
-    if (!a.cover && (t.artId || t.coverId)) a.cover = t;
+    if (!a.cover && hasCover(t)) a.cover = t;
   }
   for (const a of m.values()) {
     a.cover ||= a.tracks[0];
@@ -69,7 +72,7 @@ export const artists = computed(() => {
     if (!m.has(key)) m.set(key, { key, name, tracks: [], cover: null });
     const a = m.get(key);
     a.tracks.push(t);
-    if (!a.cover && (t.artId || t.coverId)) a.cover = t;
+    if (!a.cover && hasCover(t)) a.cover = t;
   }
   for (const a of m.values()) a.cover ||= a.tracks[0];
   return new Map([...m].sort((x, y) => cmp(x[1].name, y[1].name)));
@@ -79,7 +82,7 @@ export const refHere = (t) => refOf(t, sourceOf(t));
 export const sourceOf = (t) => sources.value.find((s) => s.id === t.sourceId);
 
 export async function load() {
-  const [t, s, p, m, f, h, fl, g] = await Promise.all([
+  const [t, s, p, m, f, h, fl, g, el] = await Promise.all([
     db.all('tracks'),
     db.all('sources'),
     db.all('playlists'),
@@ -88,6 +91,7 @@ export async function load() {
     db.getKV('history', []),
     db.getKV('favLog', {}),
     db.getKV('gone', {}),
+    db.getKV('editLog', {}),
   ]);
   batch(() => {
     tracks.value = new Map(t.map((x) => [x.id, x]));
@@ -97,6 +101,7 @@ export async function load() {
     favs.value = new Set(f);
     history.value = h;
     gone.value = g;
+    editLog.value = el;
     // Favoritas marcadas antes de que existiera el respaldo.
     const log = { ...fl };
     for (const id of f) {
@@ -125,6 +130,7 @@ export function artUrl(t) {
       );
     return artUrls.get(t.artId);
   }
+  if (t.coverUrl) return Promise.resolve(t.coverUrl);
   const s = t.coverId && sourceOf(t);
   return Promise.resolve(s ? sub.subUrl(s, 'getCoverArt', { id: t.coverId, size: 600 }) : '');
 }
@@ -260,7 +266,7 @@ const head = (s, e) =>
 async function indexOne(s, e, old) {
   const id = old?.id || crypto.randomUUID();
   const base = { id, sourceId: s.id, path: e.path, size: e.size, mtime: e.mtime, addedAt: old?.addedAt || Date.now(), remoteId: e.remoteId };
-  if (e.meta) return { ...base, artId: '', ...e.meta };
+  if (e.meta) return withEdits({ ...base, artId: '', ...e.meta }, old);
   let src;
   if (e.handle) src = await e.handle.getFile();
   else if (e.file) src = e.file;
@@ -282,7 +288,7 @@ async function indexOne(s, e, old) {
     await db.putBlob(id, new Blob([await e.file.arrayBuffer()], { type: e.file.type || mimeOf(e.path) }), meta);
     offline.value = new Map(offline.value).set(id, meta);
   }
-  return { ...base, ...tags };
+  return withEdits({ ...base, ...tags }, old);
 }
 
 async function index(s, entries, { keepMissing = false } = {}) {
@@ -463,6 +469,99 @@ export async function saveOffline(list) {
   }
 }
 
+// ---------- Edición de etiquetas ----------
+// Los cambios viven en la app, encima de las etiquetas del archivo, que nunca se modifica.
+export const FIELDS = ['title', 'artist', 'album', 'albumArtist', 'genre', 'year', 'trackNo', 'disc'];
+const COVER = ['artId', 'coverUrl'];
+const pick = (t) => Object.fromEntries([...FIELDS, ...COVER].map((f) => [f, t[f] ?? (['year', 'trackNo', 'disc'].includes(f) ? 0 : '')]));
+
+function withEdits(row, old) {
+  return old?.edits ? { ...row, ...old.edits, orig: pick(row), edits: old.edits, editedAt: old.editedAt } : row;
+}
+function edited(t, changes, at) {
+  const orig = t.orig || pick(t);
+  const edits = {};
+  for (const [f, v] of Object.entries({ ...t.edits, ...changes })) if (v !== orig[f]) edits[f] = v;
+  if (!Object.keys(edits).length) return original(t, at);
+  return { ...t, ...orig, ...edits, orig, edits, editedAt: at };
+}
+function original(t, at) {
+  const { orig, edits, ...rest } = t;
+  return { ...rest, ...orig, editedAt: at };
+}
+function setEditLog(log) {
+  editLog.value = log;
+  db.setKV('editLog', log);
+}
+async function putTracks(rows) {
+  if (!rows.length) return;
+  await db.put('tracks', ...rows);
+  const m = new Map(tracks.value);
+  for (const r of rows) m.set(r.id, r);
+  tracks.value = m;
+}
+
+const covers = new Map();
+// Guarda en el dispositivo una portada de internet. Si no se puede, se muestra desde su dirección.
+export function keepCover(url) {
+  if (!covers.has(url))
+    covers.set(
+      url,
+      fetch(url)
+        .then((r) => (r.ok ? r.blob() : null))
+        .then((b) => (b ? saveArt(b) : ''))
+        .catch(() => ''),
+    );
+  return covers.get(url);
+}
+
+// list: [{ t, changes }]. En changes, cover es una dirección de internet y artId una imagen ya guardada.
+export async function editTracks(list) {
+  const at = Date.now();
+  const rows = [];
+  const log = { ...editLog.value };
+  for (const { t, changes } of list) {
+    const { cover, ...c } = changes;
+    if (cover) Object.assign(c, { coverUrl: cover, artId: await keepCover(cover) });
+    else if (c.artId) c.coverUrl = '';
+    const row = edited(tracks.value.get(t.id) || t, c, at);
+    rows.push(row);
+    record(log, row, at);
+    // Con otro título o artista, la búsqueda de letra que falló puede acertar ahora.
+    if (row.title !== t.title || row.artist !== t.artist) {
+      const ly = await db.get('lyrics', t.id);
+      if (ly && !ly.lines?.length) await db.del('lyrics', t.id);
+    }
+  }
+  setEditLog(log);
+  await putTracks(rows);
+}
+function record(log, row, at) {
+  const r = refHere(row);
+  // artId solo existe en este dispositivo; una imagen propia no viaja en el respaldo.
+  const e = row.edits && Object.fromEntries(Object.entries(row.edits).filter(([f]) => f !== 'artId'));
+  log[r.k] = { at, r, e: e && Object.keys(e).length ? e : null };
+}
+export async function restoreTags(list) {
+  const at = Date.now();
+  const log = { ...editLog.value };
+  const rows = list.filter((t) => t.edits).map((t) => original(t, at));
+  for (const row of rows) record(log, row, at);
+  setEditLog(log);
+  await putTracks(rows);
+}
+// Aplica ediciones hechas en otro dispositivo o anteriores a que la canción estuviera aquí.
+async function applyEditLog(find) {
+  const rows = [];
+  for (const { at, r, e } of Object.values(editLog.value)) {
+    const t = tracks.value.get(find(r));
+    if (!t || (t.editedAt || 0) >= at) continue;
+    if (!e) rows.push(original(t, at));
+    else rows.push(edited(original(t, at), e.coverUrl ? { ...e, artId: await keepCover(e.coverUrl) } : e, at));
+  }
+  await putTracks(rows);
+}
+
 // ---------- Colecciones ----------
 function setFavs(f) {
   favs.value = f;
@@ -504,6 +603,7 @@ export async function relink() {
     const id = find(r);
     if (id) on ? f.add(id) : f.delete(id);
   }
+  await applyEditLog(find);
   if (f.size !== favs.value.size || [...f].some((i) => !favs.value.has(i))) setFavs(f);
 }
 // Aplica información llegada del respaldo.
@@ -518,6 +618,7 @@ export async function applyBackup(doc) {
       await putPlaylist({ id, name: x.name, createdAt: x.createdAt, updatedAt: x.at, ...split(x.items, find) });
   }
   setFavLog(doc.favs);
+  setEditLog(doc.edits || {});
   const seen = new Map(history.value.map((h) => [h.id, h.at]));
   for (const h of Object.values(doc.history)) {
     const id = find(h.r);
@@ -563,7 +664,7 @@ export const byIds = (ids) => ids.map((i) => tracks.value.get(i)).filter(Boolean
 
 export async function updateDuration(t, duration) {
   if (Math.abs((t.duration || 0) - duration) < 1) return;
-  const n = { ...t, duration };
+  const n = { ...(tracks.value.get(t.id) || t), duration };
   await db.put('tracks', n);
   if (tracks.value.has(t.id)) tracks.value = new Map(tracks.value).set(t.id, n);
 }

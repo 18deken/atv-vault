@@ -1,5 +1,5 @@
 // Guarda la app para abrirla sin conexión. La música vive en IndexedDB, no aquí.
-const CACHE = 'vault-app-v3';
+const CACHE = 'vault-app-v4';
 
 self.addEventListener('install', (e) => {
   e.waitUntil(
@@ -23,6 +23,8 @@ self.addEventListener('activate', (e) =>
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
+  // El marco de Deezer es otra página: no debe ocupar el lugar de la app guardada.
+  if (url.pathname.endsWith('/deezer.html')) return;
   if (e.request.mode === 'navigate') {
     // Nunca se guarda una URL con respuesta de inicio de sesión.
     e.respondWith(

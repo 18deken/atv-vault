@@ -4,6 +4,7 @@ import * as lib from '../lib/library.js';
 import * as pl from '../lib/player.js';
 import { Actions, AlbumCard, Art, Empty, Logo, SongList, clock, go, href, route } from './parts.jsx';
 import { askName, confirmSheet } from './menus.jsx';
+import { editAlbum } from './edit.jsx';
 import { AddSource } from './sources.jsx';
 
 const Shelf = ({ title, to, children }) => (
@@ -265,6 +266,11 @@ export function Album() {
           )
         }
         meta={info}
+        extra={
+          <button class="btn round" aria-label="Editar álbum" title="Editar álbum" onClick={() => editAlbum(a)}>
+            <Pencil size={18} />
+          </button>
+        }
       />
       {discs.map((d) => (
         <section key={d}>

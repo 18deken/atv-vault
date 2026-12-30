@@ -5,7 +5,7 @@ function byKey(a = {}, b = {}) {
   for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) out[k] = newer(a[k], b[k]);
   return out;
 }
-export const EMPTY = { v: 1, playlists: {}, favs: {}, sources: {}, history: {} };
+export const EMPTY = { v: 1, playlists: {}, favs: {}, sources: {}, history: {}, edits: {} };
 
 export function merge(a, b) {
   const history = byKey(a?.history, b?.history);
@@ -18,6 +18,7 @@ export function merge(a, b) {
     favs: byKey(a?.favs, b?.favs),
     sources: byKey(a?.sources, b?.sources),
     history: Object.fromEntries(recent),
+    edits: byKey(a?.edits, b?.edits),
   };
 }
 // Texto igual para contenido igual, sin importar el orden de las claves.

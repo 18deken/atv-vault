@@ -77,14 +77,15 @@ export function snapshot() {
       history[r.k] = { r, at: h.at };
     }
   }
-  return { v: 1, playlists, favs: lib.favLog.value, sources, history };
+  return { v: 1, playlists, favs: lib.favLog.value, sources, history, edits: lib.editLog.value };
 }
 
 const FIELDS = ['path', 'remoteId', 'title', 'artist', 'albumArtist', 'album', 'genre', 'year', 'trackNo', 'disc', 'duration', 'size'];
 export function catalog() {
   const out = {};
   const keys = new Map(lib.sources.value.map((s) => [s.id, sourceKey(s)]));
-  for (const t of lib.tracks.value.values()) {
+  for (const row of lib.tracks.value.values()) {
+    const t = { ...row, ...row.orig };
     const k = keys.get(t.sourceId);
     if (k) (out[k] ||= []).push(Object.fromEntries(FIELDS.filter((f) => t[f]).map((f) => [f, f === 'duration' ? Math.round(t[f]) : t[f]])));
   }
@@ -236,7 +237,7 @@ export async function start() {
     if (!running && (stable(snapshot()) !== last || stable(catalog()) !== lastCatalog)) quiet();
   };
   effect(() => {
-    (lib.playlists.value, lib.favLog.value, lib.history.value, lib.sources.value, lib.tracks.value, lib.gone.value);
+    (lib.playlists.value, lib.favLog.value, lib.history.value, lib.sources.value, lib.tracks.value, lib.gone.value, lib.editLog.value);
     if (!account.value) return;
     clearTimeout(timer);
     timer = setTimeout(flush, 4000);

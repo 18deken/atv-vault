@@ -111,3 +111,32 @@ test('combinar respaldos: gana lo más reciente y no resucita lo borrado', () =>
   assert.equal(stable(m), stable(merge(b, a)));
   assert.equal(stable(m), stable(merge(m, a)));
 });
+
+import { pairAlbum, sameArtist, sameTitle, sure } from '../src/lib/match.js';
+test('compara títulos y artistas sin acentos ni añadidos', () => {
+  assert.ok(sameTitle('Canción (Remastered 2011)', 'cancion'));
+  assert.ok(sameTitle("Don't stop", 'Don’t Stop'));
+  assert.ok(!sameTitle('Tema (En vivo)', 'Tema'));
+  assert.ok(sameArtist('Ana feat. Luis', 'ana'));
+});
+test('completar exige título, artista, duración y álbum', () => {
+  const h = { title: 'Mar', artist: 'Ana', album: 'Uno', duration: 200 };
+  const t = { title: 'mar', artist: 'Ana', album: '', duration: 202 };
+  assert.equal(sure(t, [h]), h);
+  assert.equal(sure({ ...t, duration: 230 }, [h]), undefined);
+  assert.equal(sure({ ...t, duration: 0 }, [h]), undefined);
+  assert.equal(sure({ ...t, album: 'Otro' }, [h]), undefined);
+});
+test('empareja un álbum por título y luego por pista', () => {
+  const mine = [
+    { id: 'a', title: 'Uno', duration: 100, trackNo: 1, disc: 1 },
+    { id: 'b', title: 'pista 2', duration: 150, trackNo: 2, disc: 1 },
+    { id: 'c', title: 'extra', duration: 90, trackNo: 9, disc: 1 },
+  ];
+  const theirs = [
+    { title: 'Dos', duration: 151, trackNo: 2, disc: 1 },
+    { title: 'Uno', duration: 101, trackNo: 1, disc: 1 },
+  ];
+  const r = pairAlbum(mine, theirs);
+  assert.deepEqual([r.get('a')?.title, r.get('b')?.title, r.get('c')], ['Uno', 'Dos', undefined]);
+});

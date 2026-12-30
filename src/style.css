@@ -1482,3 +1482,61 @@ progress {
 .account .btn.primary {
   margin-bottom: 6px;
 }
+
+.cover-edit {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 4px 0 6px;
+}
+.cover-edit .art {
+  width: 96px;
+  border-radius: 10px;
+}
+.cover-edit > div {
+  display: grid;
+  gap: 8px;
+  justify-items: start;
+}
+.fields {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 0 12px;
+}
+.fields .field {
+  grid-column: span 6;
+  min-width: 0;
+}
+.fields .third {
+  grid-column: span 2;
+}
+.fields .half {
+  grid-column: span 3;
+}
+.field.changed input {
+  border-color: var(--accent);
+}
+.item.hit .art {
+  width: 48px;
+  margin: 0;
+  border-radius: 6px;
+}
+.check {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 48px;
+  margin-top: 8px;
+}
+.check input {
+  width: 22px;
+  height: 22px;
+  margin: 0;
+  flex: none;
+  accent-color: var(--fill);
+}
+
+.fields + .btn.wide + .hit,
+.fields + .btn.wide + .note {
+  margin-top: 16px;
+}

@@ -1,8 +1,9 @@
 import { signal } from '@preact/signals';
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { CheckCircle2, CloudDownload, Disc3, Heart, ListEnd, ListPlus, ListStart, ListX, Mic2, Plus, Trash2, X } from 'lucide-preact';
+import { CheckCircle2, CloudDownload, Disc3, Heart, ListEnd, ListPlus, ListStart, ListX, Mic2, Pencil, Plus, Trash2, X } from 'lucide-preact';
 import * as lib from '../lib/library.js';
 import * as pl from '../lib/player.js';
+import { editSong } from './edit.jsx';
 import { Art, attempt, go } from './parts.jsx';
 
 export const sheet = signal(null); // contenido del diálogo abierto
@@ -80,6 +81,9 @@ function TrackMenu({ t, playlist }) {
       <Item icon={Mic2} onClick={() => leave('artista', lib.fold(lib.artistName(t)))}>
         Ir al artista
       </Item>
+      <button class="item" onClick={() => editSong(t)}>
+        <Pencil size={20} /> Editar información
+      </button>
       {lib.isCloud(t) &&
         (lib.isPinned(t) ? (
           <Item icon={CheckCircle2} onClick={() => attempt(lib.dropOffline([t.id]))}>

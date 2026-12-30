@@ -6,6 +6,7 @@ import '@fontsource-variable/figtree';
 import './style.css';
 import * as lib from './lib/library.js';
 import * as pl from './lib/player.js';
+import * as fix from './lib/complete.js';
 import * as acc from './lib/account.js';
 import { finishLogin } from './sources/oauth.js';
 import { Logo, attempt, href, route } from './ui/parts.jsx';
@@ -107,7 +108,8 @@ function Tabs() {
 function Status() {
   const s = lib.scan.value;
   const d = lib.saving.value;
-  if (!s && !d) return null;
+  const c = fix.completing.value;
+  if (!s && !d && !c) return null;
   const pct = (x) => (x.total ? (x.done / x.total) * 100 : 0);
   return (
     <div class="status" role="status">
@@ -115,6 +117,15 @@ function Status() {
         <div>
           <span>{s.total ? `Leyendo ${s.name}: ${s.done} de ${s.total}` : `Buscando música en ${s.name}${s.found ? `: ${s.found}` : ''}`}</span>
           <progress value={s.total ? pct(s) : undefined} max="100" />
+        </div>
+      )}
+      {c && (
+        <div>
+          <span>
+            Completando información: {c.done} de {c.total}
+          </span>
+          <button onClick={fix.cancel}>Detener</button>
+          <progress value={pct(c)} max="100" />
         </div>
       )}
       {d && (

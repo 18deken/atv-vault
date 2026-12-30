@@ -3,6 +3,7 @@ import { ChevronRight, Cloud, Files, Folder, FolderOpen, HardDrive, KeyRound, Re
 import * as lib from '../lib/library.js';
 import { canPickFolder, canUploadFolder } from '../sources/local.js';
 import { clientId, redirectUri, setClientId, startLogin } from '../sources/oauth.js';
+import * as fix from '../lib/complete.js';
 import * as pl from '../lib/player.js';
 import * as ly from '../lib/lyrics.js';
 import { Account } from './account.jsx';
@@ -312,6 +313,7 @@ export function Sources() {
       document.documentElement.dataset.theme = v;
     }
   };
+  const missing = fix.incomplete().length;
   const cloudIds = [...lib.offline.value.keys()].filter((id) => lib.tracks.value.has(id) && lib.isCloud(lib.tracks.value.get(id)));
   const used = [...lib.offline.value.values()].reduce((n, m) => n + m.size, 0);
   return (
@@ -365,6 +367,21 @@ export function Sources() {
           </span>
           <input type="checkbox" role="switch" class="switch" checked={ly.online.value} onChange={(e) => ly.setOnline(e.currentTarget.checked)} />
         </label>
+        <div class="setting">
+          <span>
+            Completar información
+            <span class="s">
+              {missing
+                ? `Busca en Deezer lo que les falta a ${lib.count(missing, 'canción', 'canciones')}. Solo llena datos vacíos y envía título y artista`
+                : 'Tus canciones ya tienen portada, álbum y año, o no aparecieron en Deezer'}
+            </span>
+          </span>
+          {missing > 0 && (
+            <button class="btn" disabled={!!fix.completing.value} onClick={() => attempt(fix.completeAll())}>
+              Completar
+            </button>
+          )}
+        </div>
         <div class="setting">
           <span>
             Música guardada en la app

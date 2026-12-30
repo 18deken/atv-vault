@@ -220,7 +220,7 @@ export function NowPlaying() {
     let live = true;
     lib.artUrl(t).then((u) => live && setBg(u));
     return () => (live = false);
-  }, [t?.artId, t?.coverId]);
+  }, [t?.artId, t?.coverUrl, t?.coverId]);
   useLyrics(t, open);
   // Deslizar hacia abajo para cerrar.
   const y0 = useRef(null);

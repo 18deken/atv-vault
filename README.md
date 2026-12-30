@@ -24,6 +24,8 @@ Reproductor web de tu propia música. Lee las carpetas que elijas de tu disposit
 - Cola editable, mezcla, repetición y temporizador.
 - Transición suave entre canciones, de 2 a 12 segundos. Las canciones seguidas de un mismo álbum se enlazan sin mezcla. No funciona en iPhone ni iPad, porque Safari no deja cambiar el volumen desde una web.
 - Controles en la pantalla de bloqueo.
+- Edición de etiquetas y portada por canción o por álbum, con datos de Deezer. Los cambios viven en la app y en el respaldo; los archivos originales no se modifican.
+- Completado automático de portada, álbum, año, género y número de pista cuando faltan.
 - Cuenta con Google para respaldar y combinar entre dispositivos playlists, favoritas, historial, fuentes e información de las canciones. También se puede guardar en un archivo.
 - Canciones de la nube disponibles sin conexión.
 - Tema claro y oscuro.
@@ -33,6 +35,10 @@ Reproductor web de tu propia música. Lee las carpetas que elijas de tu disposit
 El respaldo se guarda en la carpeta oculta que Google Drive reserva para la app (`appDataFolder`), dentro de la cuenta del usuario, con el permiso `drive.appdata`. No incluye audio, contraseñas ni sesiones. En otro dispositivo, las fuentes de nube aparecen listas para volver a conectar y las playlists recuperan sus canciones cuando la música está disponible.
 
 La sesión de Google dura una hora. Los cambios hechos después se respaldan al volver a entrar.
+
+## Deezer
+
+La API pública de Deezer no admite CORS y solo responde a otras webs con JSONP, que ejecuta un script remoto. Por eso las consultas ocurren en `public/deezer.html`, dentro de un marco con `sandbox="allow-scripts"`: no comparte origen con la app y no puede leer la biblioteca ni las sesiones. Cada búsqueda envía título, artista y álbum. El uso de los datos queda sujeto a las condiciones de Deezer para desarrolladores.
 
 ## Desarrollo
 

@@ -2,7 +2,8 @@
 import { signal } from '@preact/signals';
 import * as db from './db.js';
 import { parseLrc, fromLyricsfile } from './lrc.js';
-import { fold, sourceOf } from './library.js';
+import { sourceOf } from './library.js';
+import { cleanTitle, fold, mainArtist } from './match.js';
 import * as sub from '../sources/subsonic.js';
 
 const API = 'https://lrclib.net/api';
@@ -43,16 +44,7 @@ export async function convert(hit) {
   return hit.instrumental ? { synced: false, lines: [], instrumental: true, from: 'lrclib' } : null;
 }
 
-// Quita añadidos que suelen impedir la coincidencia: versión, remasterización o colaboraciones.
-export const cleanTitle = (s) =>
-  s
-    .replace(
-      /\s*[([](?:[^)\]]*\b(?:remaster(?:ed|izad[oa])?|feat|ft|featuring|con|with|explicit|official|oficial|audio|video|lyrics?|letra|mono|stereo|bonus)\b[^)\]]*)[)\]]/gi,
-      '',
-    )
-    .replace(/\s+-\s+.*\b(?:remaster(?:ed|izad[oa])?|mono|stereo|bonus track)\b.*$/i, '')
-    .trim() || s;
-export const mainArtist = (s) => s.split(/\s*(?:;|,|\/|\s&\s|\s(?:feat|ft|featuring)\.?\s)\s*/i)[0].trim() || s;
+export { cleanTitle, mainArtist };
 
 const rank = (h) => (h.hasWordSync ? 3 : h.syncedLyrics ? 2 : h.plainLyrics ? 1 : 0);
 export function best(hits, title, duration) {

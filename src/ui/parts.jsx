@@ -54,7 +54,7 @@ const hash = (s) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7)
 
 export function Art({ of: t, seed, class: cls = '', round }) {
   const [url, setUrl] = useState('');
-  const id = t?.artId || t?.coverId;
+  const id = t?.artId || t?.coverUrl || t?.coverId;
   useEffect(() => {
     let live = true;
     setUrl('');

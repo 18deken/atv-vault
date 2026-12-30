@@ -1,10 +1,12 @@
 // Una canción tiene un identificador distinto en cada dispositivo. Esta referencia permite reconocerla en todos.
-import { fold } from './library.js';
+import { fold } from './match.js';
 
 const meta = (title, artist, album) => `m|${fold(title || '')}|${fold(artist || '')}|${fold(album || '')}`;
 const metaOf = (r) => meta(r.t, r.a, r.l);
 
-export function refOf(t, source) {
+// Se usan las etiquetas originales: editar una canción no rompe sus playlists en otros dispositivos.
+export function refOf(track, source) {
+  const t = { ...track, ...track.orig };
   const k = source?.accountId && t.remoteId ? `${source.type}|${source.accountId}|${t.remoteId}` : meta(t.title, t.artist, t.album);
   return { k, t: t.title, a: t.artist, l: t.album };
 }
@@ -12,9 +14,11 @@ export function finder(tracks, sources) {
   const src = new Map(sources.map((s) => [s.id, s]));
   const exact = new Map();
   const similar = new Map();
+  for (const t of tracks.values()) if (t.orig) similar.set(meta(t.title, t.artist, t.album), t.id);
   for (const t of tracks.values()) {
-    exact.set(refOf(t, src.get(t.sourceId)).k, t.id);
-    similar.set(meta(t.title, t.artist, t.album), t.id);
+    const r = refOf(t, src.get(t.sourceId));
+    exact.set(r.k, t.id);
+    similar.set(metaOf(r), t.id);
   }
   return (r) => exact.get(r.k) ?? similar.get(metaOf(r));
 }
